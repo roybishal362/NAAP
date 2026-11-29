@@ -1,0 +1,11 @@
+node_modules
+.voice-model
+__pycache__
+dist
+.git
+.env
+*.log
+.voice-cache
+eval
+design
+.claude
