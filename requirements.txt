@@ -1,0 +1,2 @@
+# Vercel Python function only (api/voice/speak.py). The Docker image uses server/requirements.txt.
+edge-tts==7.3.1

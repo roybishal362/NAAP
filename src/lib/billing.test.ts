@@ -1,0 +1,27 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { billTotals, dialNumber, materialAmount } from './billing.ts';
+import { receiptText } from './format.ts';
+
+describe('itemized bills', () => {
+  const lining = { name: 'Lining', quantity: 2.5, unit: 'm', rate: 125.5 };
+  it('adds materials and stitching once, then deducts the advance', () => {
+    assert.deepEqual(billTotals({ price:800, materials:[lining], advance:200 }), {materialCost:313.75,total:1113.75,balance:913.75});
+    assert.deepEqual(billTotals({ price:800, advance:200 }), {materialCost:0,total:800,balance:600});
+  });
+  it('rounds each material to paise and supports a materials-only order', () => {
+    const small = { ...lining, quantity:0.125, rate:10.52 };
+    assert.equal(materialAmount(small),1.32);
+    assert.equal(billTotals({materials:[small,small]}).total,2.64);
+    assert.equal(billTotals({}).total,undefined);
+    assert.equal(billTotals({price:0}).total,0);
+  });
+  it('shares the recorded studio, design and bill amounts', () => {
+    const receipt = receiptText({ customerName:'Leena',address:'House 22',studio:{ shopName:'Old studio',tailorName:'Mira' },
+      items:[{garment:'kurti',design:'Boat neck',measurements:{}}], materials:[lining],price:800,advance:200 }, 'New studio','11');
+    for (const part of ['Old studio','Mira','House 22','Boat neck','2.5 m','₹125.50','₹313.75','₹1,113.75','₹913.75']) assert.ok(receipt.includes(part));
+    assert.ok(!receipt.includes('New studio'));
+    assert.equal(dialNumber('+91 98765 00001'),'919876500001');
+    assert.equal(dialNumber('9876500001'),'919876500001');
+  });
+});

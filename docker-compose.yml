@@ -1,0 +1,11 @@
+services:
+  naap:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./.voice-model:/app/.voice-model:ro
+    environment:
+      # Optional. The app starts and works fully without it.
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    restart: unless-stopped

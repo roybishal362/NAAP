@@ -1,0 +1,110 @@
+@import "@fontsource-variable/anek-devanagari/wdth.css";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "tailwindcss";
+@import "./studio.css";
+@import "./appearance.css";
+
+/* Naap · design system "Fita" (फ़ीता, the measuring tape).
+   Tape yellow is the ground, black ticks are the rhythm, the red mark is the cursor.
+   Listening turns the screen ink-black; confirming turns it tape-yellow — readable from arm's length. */
+@theme {
+  --color-tape: #e7c98d;
+  --color-tape-deep: #cfad6e;
+  --color-tape-soft: #f1e5cd;
+  --color-ink: #203e35;
+  --color-ink-2: #4A4339;
+  --color-ink-3: #6B6357;
+  --color-ink-line: #335348;
+  --color-ink-soft: #c0c9be;
+  --color-paper: #f5f3ed;
+  --color-paper-2: #EAE3D5;
+  --color-sheet: #fffdf7;
+  --color-rule: #DDD4C3;
+  --color-red: #C8231A;
+  --color-ready: #14632D;
+  --color-ready-bg: #DCEFD9;
+  --color-cutting: #1D4F91;
+  --color-cutting-bg: #DDE7F4;
+  --color-stitching: #8A3B07;
+  --color-stitching-bg: #F8E1CC;
+  --color-whatsapp: #25D366;
+
+  --font-hi: "Anek Devanagari Variable", "Noto Sans Devanagari", "Nirmala UI", Mangal, system-ui, sans-serif;
+  --font-en: "Archivo Variable", Roboto, "Segoe UI", system-ui, "Noto Sans Devanagari", sans-serif;
+  --font-num: "Archivo Variable", Roboto, "Segoe UI", system-ui, sans-serif;
+
+  --text-num-hero: 104px; --text-num-hero--line-height: .82;
+  --text-num-xl: 56px;    --text-num-xl--line-height: 1;
+  --text-num-lg: 36px;    --text-num-lg--line-height: 1;
+  --text-num-md: 22px;    --text-num-md--line-height: 1.1;
+  --text-hi-hero: 44px;   --text-hi-hero--line-height: 1.1;
+  --text-hi-display: 32px; --text-hi-display--line-height: 1.2;
+  --text-hi-title: 22px;  --text-hi-title--line-height: 1.3;
+  --text-hi-body: 18px;   --text-hi-body--line-height: 1.5;
+  --text-hi-label: 16px;  --text-hi-label--line-height: 1.45;
+  --text-en-sub: 13px;    --text-en-sub--line-height: 1.3;
+  --text-tape: 12px;      --text-tape--line-height: 1;
+
+  --radius-xs: 4px; --radius-sm: 8px; --radius-md: 14px; --radius-lg: 22px;
+  --shadow-edge: 0 1px 0 rgb(23 20 15 / .10);
+  --shadow-mic: 0 0 0 6px var(--color-paper), 0 10px 18px -8px rgb(23 20 15 / .55);
+
+  --ease-land: cubic-bezier(.2, .9, .1, 1);
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+
+  --animate-land: land 420ms cubic-bezier(.2, .9, .1, 1) both;
+  --animate-fade-in: fade-in 200ms ease-out both;
+}
+
+@keyframes land {
+  0% { transform: translateY(-14px) scale(1.08); opacity: 0; }
+  60% { opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes micTick { from { transform: rotate(var(--r)) translateY(var(--ty)) scaleY(.35) } to { transform: rotate(var(--r)) translateY(calc(var(--ty) - 3px)) scaleY(1) } }
+@keyframes wv { from { transform: scaleY(var(--lo)) } to { transform: scaleY(1) } }
+@keyframes scrub { from { transform: translateX(96px) } to { transform: none } }
+@keyframes cellflash { 0% { background: var(--color-sheet) } 35% { background: var(--color-tape) } 100% { background: var(--color-tape) } }
+@keyframes blink { 50% { opacity: 0 } }
+.caret { display: inline-block; width: 2px; height: 1em; background: var(--color-tape); vertical-align: -3px; margin-left: 3px; animation: blink 1s steps(1) infinite; }
+
+@layer base {
+html, body, #root { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-hi);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+button { cursor: pointer; }
+* { box-sizing: border-box; min-width: 0; }
+}
+
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.03em; white-space: nowrap; }
+.num-tape { font-family: var(--font-num); font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.en { font-family: var(--font-en); }
+
+/* stacked fraction, sits on the cap height: 34 ½ */
+.frac { display: inline-flex; flex-direction: column; align-items: center; font-size: .40em; line-height: .95; vertical-align: .9em; margin-left: .06em; font-weight: 700; }
+.frac > span:first-child { border-bottom: .09em solid currentColor; padding: 0 .08em .04em; }
+.frac > span:last-child { padding-top: .04em; }
+
+/* tape tick background used on rulers */
+.ticks {
+  background-image:
+    repeating-linear-gradient(90deg, var(--color-ink) 0 1.5px, transparent 1.5px 100%),
+    repeating-linear-gradient(90deg, var(--color-ink) 0 1px, transparent 1px 100%);
+  background-size: 40px 18px, 8px 9px;
+  background-repeat: repeat-x;
+  background-position: 0 0, 0 0;
+}
+.dotgrid { background-image: radial-gradient(var(--color-rule) 1px, transparent 1.2px); background-size: 14px 14px; }
+.perf { background: radial-gradient(circle at 8px -2px, transparent 5px, var(--color-sheet) 5.5px) 0 0 / 16px 10px repeat-x; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

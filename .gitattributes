@@ -1,0 +1,6 @@
+# Keep Linux line endings in the repo and in every checkout (Docker builds and judges run on Linux).
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.mp3 binary
+*.woff2 binary

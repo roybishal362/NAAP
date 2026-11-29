@@ -1,0 +1,266 @@
+// The fitting conversation: what each recognized phrase does to the slip, and what Naap says back.
+// Pure logic (no React, no audio), shared by the order screen and the end-to-end voice tests.
+//
+// How Naap behaves while the tailor measures:
+//  • Every heard value goes on the slip at once, marked as not yet checked.
+//  • Naap never talks over her. Only when she pauses does it read back what it heard since the last check:
+//    “छाती चौंतीस, कमर अट्ठाईस। लिख दूँ?”
+//  • “हाँ / ठीक / लिख दो” approves. “नहीं, तीस” fixes the last value read back. “कमर तीस” replaces just that one.
+//  • Carrying on with the next measurement counts as approval, so she is never made to answer twice.
+//  • A value that looks wrong (far from last visit, unusual size, out of proportion) is asked about on its own.
+import { fittingPhrase, type FittingContext } from './dictation.ts';
+import { applyParse, type Draft } from './draft.ts';
+import { findIssue, issuePrompt, issueTag, type CheckIssue } from './check.ts';
+import type { Measurements } from './parse.ts';
+import type { FieldKey } from './vocab.ts';
+import { fieldLabel, spokenNum, type Lang } from './format.ts';
+
+export type Phase = 'listening' | 'review';
+export interface Heard { item: number; key: FieldKey; value: number; prev?: number }
+export interface Step {
+  draft: Draft;
+  changed: string[];
+  /** "idx.key" of the value that just landed, for the landing animation. */
+  landed?: string;
+  /** The phrase was about measurements; the screen updates its “heard” hints. */
+  mentioned: boolean;
+  heardValue?: number;
+  awaitingField?: FieldKey;
+  repeat: boolean;
+  action?: 'save' | 'review' | 'reopen' | 'lookup';
+  lookupName?: string;
+  /** Say this right away (a reply to a direct question, never during measuring). */
+  say?: string;
+  /** Values the tailor approved in this step, as "idx.key". */
+  confirmed?: string[];
+}
+
+const LOWER = new Set(['pant', 'salwar', 'churidar', 'palazzo', 'lehenga', 'petticoat']);
+const QUESTION: Record<Lang, string[]> = { hi: ['लिख दूँ?', 'सही है?', 'लिख लूँ?'], en: ['Shall I write that?', 'Is that right?', 'Write it down?'] };
+const tag = (h: { item: number; key: FieldKey }) => `${h.item}.${h.key}`;
+
+export class Conversation {
+  context: FittingContext = { item: 0 };
+  /** Values heard since the last read-back, oldest first. */
+  pending: Heard[] = [];
+  /** The read-back Naap has spoken and is waiting on. */
+  asked: Heard[] | null = null;
+  /** A suspicious value under question (Naap Check). */
+  issue: CheckIssue | null = null;
+  issueSpoken = false;
+  /** Values approved by the tailor: "idx.key=value". */
+  readonly approved = new Set<string>();
+  /** Naap Check answers ("garment.key.value") the tailor already confirmed. */
+  readonly accepted = new Set<string>();
+  prev: Record<string, Measurements> = {};
+  private asks = 0;
+  private idle = 0;
+  private askedFor?: FieldKey;
+  lang: Lang;
+  constructor(lang: Lang) { this.lang = lang; }
+
+  isApproved(d: Draft, item: number, key: FieldKey) {
+    const v = d.items[item]?.measurements[key];
+    return v !== undefined && this.approved.has(`${item}.${key}=${v}`);
+  }
+
+  private approve(d: Draft, list: Heard[]) {
+    const out: string[] = [];
+    for (const h of list) {
+      const v = d.items[h.item]?.measurements[h.key];
+      if (v === undefined) continue;
+      this.approved.add(`${h.item}.${h.key}=${v}`);
+      out.push(tag(h));
+    }
+    return out;
+  }
+
+  /** Handle one recognized phrase. */
+  hear(text: string, draft: Draft, phase: Phase, hasName = Boolean(draft.customerName)): Step {
+    const d = draft;
+    if (this.context.item !== d.active) this.context = { item: d.active };
+    const { result: r, next, measurementMentioned, repeatLast, unassignedValue } = fittingPhrase(text, this.context, hasName);
+    const step: Step = { draft: d, changed: [], mentioned: false, repeat: false };
+
+    if (repeatLast && phase === 'listening') {
+      const last = this.asked?.at(-1) ?? this.pending.at(-1);
+      const key = last?.key ?? this.context.field;
+      const value = key ? d.items[d.active]?.measurements[key] : undefined;
+      if (key && value !== undefined) {
+        this.pending = this.pending.filter(p => p.key !== key);
+        this.asked = null;
+        this.issue = { kind: 'heard', item: d.active, key, value }; this.issueSpoken = false;
+        return step;
+      }
+    }
+    step.mentioned = measurementMentioned || r.items.some(it => it.garment);
+    step.heardValue = step.mentioned ? unassignedValue : undefined;
+    if (next) this.context = { item: d.active, ...next };
+    else if (r.warnings.includes('unassigned-number') || r.items.some(it => it.garment || it.requirements) || r.price !== undefined || r.advance !== undefined || r.delivery) this.context = { item: d.active };
+    step.awaitingField = this.context.awaiting ? this.context.field : undefined;
+    step.repeat = r.warnings.includes('unassigned-number') || measurementMentioned && !next && (r.intent === 'order' || r.intent === 'empty') && !r.name && !r.price && !r.phone && !r.delivery && !r.notes && r.advance === undefined && !r.items.some(i => i.garment || i.requirements);
+
+    const answering = Boolean(this.issue || this.asked) || phase === 'review';
+    const relevant = next || measurementMentioned || r.name || r.notes || r.price !== undefined || r.advance !== undefined || r.delivery || r.phone
+      || r.items.some(i => i.garment || i.requirements) || ['finish', 'lookup', 'remove'].includes(r.intent)
+      || (r.intent === 'confirm' || r.intent === 'deny') && answering;
+    // A measurement name waits for its value only for the next couple of phrases, not across unrelated talk.
+    if (!relevant && this.context.awaiting && ++this.idle >= 2) { this.context = { item: d.active }; step.awaitingField = undefined; }
+    if (relevant) this.idle = 0;
+    if (!relevant || unassignedValue !== undefined) return step;
+
+    // A Naap Check question is open: "haan" accepts, "nahi" reverts.
+    if (phase !== 'review' && this.issue && (r.intent === 'confirm' || r.intent === 'deny')) {
+      const open = this.issue;
+      this.issue = null;
+      if (r.intent === 'confirm') {
+        this.accepted.add(issueTag(d, open));
+        step.confirmed = this.approve(d, [open]);
+        this.pending = this.pending.filter(p => tag(p) !== tag(open));
+        return step;
+      }
+      step.draft = this.revert(d, open);
+      step.changed = [tag(open)];
+      step.say = this.lang === 'hi' ? `${fieldLabel(open.key, 'hi')} फिर से बोलिए` : `Say the ${fieldLabel(open.key, 'en').toLowerCase()} again`;
+      return step;
+    }
+
+    // A read-back is open.
+    if (phase !== 'review' && this.asked && (r.intent === 'confirm' || r.intent === 'deny')) {
+      const asked = this.asked;
+      this.asked = null;
+      if (r.intent === 'confirm') { step.confirmed = this.approve(d, asked); return step; }
+      if (asked.length === 1) {
+        step.draft = this.revert(d, asked[0]);
+        step.changed = [tag(asked[0])];
+        step.say = this.lang === 'hi' ? `${fieldLabel(asked[0].key, 'hi')} फिर से बोलिए` : `Say the ${fieldLabel(asked[0].key, 'en').toLowerCase()} again`;
+      } else {
+        // Keep the values; she names the one to change ("कमर तीस") and the rest stay.
+        this.pending = asked;
+        step.say = this.lang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?';
+      }
+      return step;
+    }
+
+    switch (r.intent) {
+      case 'confirm':
+        if (phase === 'review') step.action = 'save';
+        return step;
+      case 'deny':
+        if (phase === 'review') { step.action = 'reopen'; step.say = this.lang === 'hi' ? 'ठीक है, बताइए क्या बदलना है' : 'Okay, tell me what to change'; }
+        return step;
+      case 'finish':
+        if (phase !== 'review') { step.action = 'review'; this.pending = []; this.asked = null; }
+        return step;
+      case 'lookup':
+        if (r.lookupName) { step.action = 'lookup'; step.lookupName = r.lookupName; }
+        return step;
+      case 'empty':
+        return step;
+      default: {
+        // Lower-body garments have no neck: “गोला / गुला” there is the seat round (सीट की गोलाई).
+        for (const it of r.items) {
+          const garment = it.garment ?? d.items[d.active]?.garment;
+          if (garment && LOWER.has(garment) && it.measurements.neck !== undefined && it.measurements.hip === undefined) {
+            it.measurements.hip = it.measurements.neck; delete it.measurements.neck;
+            if (r.lastMeasurement === 'neck') r.lastMeasurement = 'hip';
+          }
+        }
+        const { draft: nd, changed } = applyParse(d, r);
+        this.context.item = nd.active;
+        step.draft = nd; step.changed = changed;
+        if (r.lastMeasurement) step.landed = nd.active + '.' + r.lastMeasurement;
+        if (phase === 'review') step.action = 'reopen';
+        const values: Heard[] = changed.flatMap(c => {
+          const [i, key] = c.split('.');
+          const item = Number(i), value = nd.items[item]?.measurements[key as FieldKey];
+          if (!Number.isFinite(item) || !key || key === 'garment' || value === undefined) return [];
+          return [{ item, key: key as FieldKey, value, prev: d.items[item]?.measurements[key as FieldKey] }];
+        });
+        if (values.length) {
+          // Moving on to other measurements approves the open read-back, except anything she just changed.
+          if (this.asked) {
+            const changedTags = new Set(values.map(tag));
+            step.confirmed = this.approve(nd, this.asked.filter(a => !changedTags.has(tag(a))));
+            this.asked = null;
+          }
+          for (const v of values) {
+            const at = this.pending.findIndex(p => tag(p) === tag(v));
+            if (at >= 0) this.pending[at] = { ...v, prev: this.pending[at].prev };   // a corrected value keeps its place
+            else this.pending.push(v);
+          }
+        }
+        const found = findIssue(nd, changed, this.prev, this.accepted);
+        if (found) { this.issue = found; this.issueSpoken = false; }
+        else if (this.issue && changed.includes(tag(this.issue))) this.issue = null;
+        return step;
+      }
+    }
+  }
+
+  private revert(d: Draft, h: { item: number; key: FieldKey; prev?: number }) {
+    const nd = structuredClone(d);
+    if (h.prev !== undefined) nd.items[h.item].measurements[h.key] = h.prev;
+    else delete nd.items[h.item].measurements[h.key];
+    this.pending = this.pending.filter(p => tag(p) !== tag(h));
+    this.context = { item: h.item, field: h.key, awaiting: true };
+    return nd;
+  }
+
+  /** Call when the tailor has paused. Returns what Naap should say, or null to stay silent. */
+  prompt(d: Draft): string | null {
+    if (this.issue && !this.issueSpoken) {
+      this.issueSpoken = true;
+      if (this.issue.item === d.active) this.context = { item: this.issue.item, field: this.issue.key, awaiting: false };
+      const open = this.issue;
+      return issuePrompt(open, this.lang, d.customerName);
+    }
+    // She named a measurement but the value was lost: ask for just that one, once.
+    const waiting = this.context.awaiting && this.context.field;
+    if (waiting && !this.issue && !this.asked && !this.pending.length && this.askedFor !== waiting
+        && d.items[this.context.item]?.measurements[waiting] === undefined) {
+      this.askedFor = waiting;
+      return this.lang === 'hi' ? `${fieldLabel(waiting, 'hi')} कितना?` : `${fieldLabel(waiting, 'en')}, how much?`;
+    }
+    if (this.issue || this.asked || !this.pending.length) return null;
+    const list = this.pending
+      .map(p => ({ ...p, value: d.items[p.item]?.measurements[p.key] as number }))
+      .filter(p => p.value !== undefined && !this.approved.has(`${p.item}.${p.key}=${p.value}`));
+    this.pending = [];
+    if (!list.length) return null;
+    this.asked = list;
+    const last = list.at(-1)!;
+    if (last.item === d.active) this.context = { item: last.item, field: last.key, awaiting: false };
+    const said = list.map(p => `${fieldLabel(p.key, this.lang)} ${spokenNum(p.value, this.lang)}`).join(', ');
+    const q = QUESTION[this.lang][this.asks++ % QUESTION[this.lang].length];
+    return this.lang === 'hi' ? `${said}। ${q}` : `${said}. ${q}`;
+  }
+
+  /** What prompt() would say at the next pause, without changing anything (used to fetch the voice early). */
+  preview(d: Draft): string | null {
+    if (this.issue && !this.issueSpoken) return issuePrompt(this.issue, this.lang, d.customerName);
+    if (this.issue || this.asked || !this.pending.length) return null;
+    const list = this.pending
+      .map(p => ({ ...p, value: d.items[p.item]?.measurements[p.key] as number }))
+      .filter(p => p.value !== undefined && !this.approved.has(`${p.item}.${p.key}=${p.value}`));
+    if (!list.length) return null;
+    const said = list.map(p => `${fieldLabel(p.key, this.lang)} ${spokenNum(p.value, this.lang)}`).join(', ');
+    const q = QUESTION[this.lang][this.asks % QUESTION[this.lang].length];
+    return this.lang === 'hi' ? `${said}। ${q}` : `${said}. ${q}`;
+  }
+
+  /** The final read-back replaces any open question. */
+  clearQuestions() { this.pending = []; this.asked = null; this.issue = null; }
+
+  /** Keys on the active garment that were heard but not yet approved. */
+  unchecked(d: Draft): FieldKey[] {
+    return [...this.pending, ...(this.asked ?? [])].filter(h => h.item === d.active && !this.isApproved(d, h.item, h.key)).map(h => h.key);
+  }
+
+  /** The tailor tapped approve on the screen. */
+  approveAsked(d: Draft) {
+    const list = [...(this.asked ?? []), ...this.pending];
+    this.asked = null; this.pending = [];
+    return this.approve(d, list);
+  }
+}

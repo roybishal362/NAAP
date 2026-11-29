@@ -1,0 +1,65 @@
+// Rough Devanagari → Latin so "प्रिया" (said in Hindi mode) finds the customer saved as "Priya", and vice versa.
+
+const VOWELS: Record<string, string> = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au' };
+const MATRAS: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ः': 'h', 'ँ': 'n' };
+const CONS: Record<string, string> = {
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'f', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh',
+  'ष': 'sh', 'स': 's', 'ह': 'h', 'ळ': 'l',
+};
+const VIRAMA = '्';
+
+export function toLatin(s: string): string {
+  let out = '';
+  const chars = [...s.normalize('NFC').replace(/़/g, '')];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c in CONS) {
+      out += CONS[c];
+      const nx = chars[i + 1];
+      // inherent "a" unless followed by a matra, virama, or end of word
+      if (nx && !(nx in MATRAS) && nx !== VIRAMA && /[ऀ-ॿ]/.test(nx)) out += 'a';
+    } else if (c in VOWELS) out += VOWELS[c];
+    else if (c in MATRAS) out += MATRAS[c];
+    else if (c === VIRAMA) continue;
+    else out += c;
+  }
+  return out.toLowerCase();
+}
+
+/** A spelling-tolerant key: Latin, lowercase, collapse doubled letters and vowel variants. */
+export function nameKey(s: string): string {
+  return toLatin(s)
+    .replace(/[^a-z ]/g, '')
+    .replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/aa/g, 'a')
+    .replace(/w/g, 'v').replace(/z/g, 'j').replace(/ph/g, 'f')
+    .replace(/(.)\1+/g, '$1')
+    .replace(/a\b/g, '') // "priya" ≈ "priy", "sunita" ≈ "sunit"
+    .trim();
+}
+
+function lev(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+
+/** Returns candidates sorted best-first with a score 0..1. */
+export function matchNames<T extends { name: string }>(query: string, list: T[]): { item: T; score: number }[] {
+  const q = nameKey(query);
+  if (!q) return [];
+  return list
+    .map((item) => {
+      const k = nameKey(item.name);
+      const first = k.split(' ')[0];
+      const d = Math.min(lev(q, k), lev(q, first));
+      const score = 1 - d / Math.max(q.length, first.length, 1);
+      return { item, score: k.startsWith(q) || first === q ? Math.max(score, 0.95) : score };
+    })
+    .filter((x) => x.score >= 0.6)
+    .sort((a, b) => b.score - a.score);
+}

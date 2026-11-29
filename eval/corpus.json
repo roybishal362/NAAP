@@ -1,0 +1,382 @@
+[
+ {
+  "kind": "single",
+  "text": "चेस्ट अड़तीस",
+  "truth": {
+   "chest": 38
+  }
+ },
+ {
+  "kind": "single",
+  "text": "छाती सवा तीस इंच",
+  "truth": {
+   "chest": 30.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "छाती सवा उनतीस",
+  "truth": {
+   "chest": 29.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "चेस्ट साढ़े तीस",
+  "truth": {
+   "chest": 30.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "वेस्ट उनतीस",
+  "truth": {
+   "waist": 29
+  }
+ },
+ {
+  "kind": "single",
+  "text": "कमर चालीस",
+  "truth": {
+   "waist": 40
+  }
+ },
+ {
+  "kind": "single",
+  "text": "वेस्ट सवा तेईस",
+  "truth": {
+   "waist": 23.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "कमर उनतीस इंच",
+  "truth": {
+   "waist": 29
+  }
+ },
+ {
+  "kind": "single",
+  "text": "हिप तैंतालीस",
+  "truth": {
+   "hip": 43
+  }
+ },
+ {
+  "kind": "single",
+  "text": "हिप सवा उनतालीस",
+  "truth": {
+   "hip": 39.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "हिप साढ़े छत्तीस",
+  "truth": {
+   "hip": 36.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "हिप सवा बत्तीस",
+  "truth": {
+   "hip": 32.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "तीरा साढ़े तेरह",
+  "truth": {
+   "shoulder": 13.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "शोल्डर साढ़े पंद्रह",
+  "truth": {
+   "shoulder": 15.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "शोल्डर साढ़े पंद्रह",
+  "truth": {
+   "shoulder": 15.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "कंधा पौने चौदह",
+  "truth": {
+   "shoulder": 13.75
+  }
+ },
+ {
+  "kind": "single",
+  "text": "लेंथ साढ़े इकतीस इंच",
+  "truth": {
+   "length": 31.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "लेंथ साढ़े छत्तीस",
+  "truth": {
+   "length": 36.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "लेंथ पंद्रह",
+  "truth": {
+   "length": 15
+  }
+ },
+ {
+  "kind": "single",
+  "text": "लंबाई का नाप साढ़े सैंतीस",
+  "truth": {
+   "length": 37.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "आस्तीन इक्कीस",
+  "truth": {
+   "sleeve_length": 21
+  }
+ },
+ {
+  "kind": "single",
+  "text": "आस्तीन साढ़े अठारह इंच",
+  "truth": {
+   "sleeve_length": 18.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "स्लीव सवा तेईस",
+  "truth": {
+   "sleeve_length": 23.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "स्लीव साढ़े दस",
+  "truth": {
+   "sleeve_length": 10.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "आर्महोल पौने पंद्रह",
+  "truth": {
+   "armhole": 14.75
+  }
+ },
+ {
+  "kind": "single",
+  "text": "आर्महोल का नाप साढ़े उन्नीस",
+  "truth": {
+   "armhole": 19.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "मुड्ढा का नाप साढ़े उन्नीस",
+  "truth": {
+   "armhole": 19.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "मुड्ढा का नाप सोलह",
+  "truth": {
+   "armhole": 16
+  }
+ },
+ {
+  "kind": "single",
+  "text": "फ्रंट नेक पाँच",
+  "truth": {
+   "neck_front": 5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "फ्रंट नेक का नाप साढ़े छह",
+  "truth": {
+   "neck_front": 6.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "फ्रंट नेक का नाप पाँच",
+  "truth": {
+   "neck_front": 5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "आगे गला का नाप साढ़े नौ",
+  "truth": {
+   "neck_front": 9.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "बैक नेक साढ़े दस इंच",
+  "truth": {
+   "neck_back": 10.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "पीछे गला नौ",
+  "truth": {
+   "neck_back": 9
+  }
+ },
+ {
+  "kind": "single",
+  "text": "पीछे गला सात",
+  "truth": {
+   "neck_back": 7
+  }
+ },
+ {
+  "kind": "single",
+  "text": "पीछे गला साढ़े छह इंच",
+  "truth": {
+   "neck_back": 6.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "मोहरी का नाप चौदह",
+  "truth": {
+   "bottom": 14
+  }
+ },
+ {
+  "kind": "single",
+  "text": "बॉटम सवा पंद्रह",
+  "truth": {
+   "bottom": 15.25
+  }
+ },
+ {
+  "kind": "single",
+  "text": "बॉटम का नाप साढ़े दस",
+  "truth": {
+   "bottom": 10.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "मोहरी का नाप साढ़े सोलह",
+  "truth": {
+   "bottom": 16.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "जांघ साढ़े अट्ठाईस",
+  "truth": {
+   "thigh": 28.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "थाई उन्नीस",
+  "truth": {
+   "thigh": 19
+  }
+ },
+ {
+  "kind": "single",
+  "text": "जांघ साढ़े उन्नीस",
+  "truth": {
+   "thigh": 19.5
+  }
+ },
+ {
+  "kind": "single",
+  "text": "जांघ सवा अठारह",
+  "truth": {
+   "thigh": 18.25
+  }
+ },
+ {
+  "kind": "correction",
+  "text": "छाती साढ़े इकतीस... नहीं, अट्ठाईस",
+  "truth": {
+   "chest": 28
+  }
+ },
+ {
+  "kind": "correction",
+  "text": "कमर सवा अट्ठाईस... नहीं, चौंतीस",
+  "truth": {
+   "waist": 34
+  }
+ },
+ {
+  "kind": "correction",
+  "text": "कंधा साढ़े चौदह... नहीं, साढ़े सोलह",
+  "truth": {
+   "shoulder": 16.5
+  }
+ },
+ {
+  "kind": "correction",
+  "text": "लंबाई अट्ठाईस... नहीं, साढ़े सोलह",
+  "truth": {
+   "length": 16.5
+  }
+ },
+ {
+  "kind": "chatter",
+  "text": "दीदी चाय लोगी?",
+  "truth": {}
+ },
+ {
+  "kind": "chatter",
+  "text": "अरे बेटा दरवाज़ा बंद कर दो",
+  "truth": {}
+ },
+ {
+  "kind": "chatter",
+  "text": "हाँ हाँ अभी आती हूँ",
+  "truth": {}
+ },
+ {
+  "kind": "chatter",
+  "text": "मशीन का धागा टूट गया",
+  "truth": {}
+ },
+ {
+  "kind": "split",
+  "text": "छाती",
+  "then": "साढ़े बयालीस",
+  "truth": {
+   "chest": 42.5
+  }
+ },
+ {
+  "kind": "split",
+  "text": "मुड्ढा",
+  "then": "साढ़े सत्रह",
+  "truth": {
+   "armhole": 17.5
+  }
+ },
+ {
+  "kind": "split",
+  "text": "आगे गला",
+  "then": "पाँच",
+  "truth": {
+   "neck_front": 5
+  }
+ }
+]

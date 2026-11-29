@@ -1,0 +1,79 @@
+.voice-record,.voice-dock-mic {
+  display:inline-flex; align-items:center; justify-content:center; gap:.65rem; min-height:48px;
+  border-radius:7px; font-weight:650; cursor:pointer;
+}
+.voice-record { width:100%; background:var(--color-tape); color:var(--color-ink); padding:10px 16px; }
+.voice-record[aria-pressed=true] { color:var(--color-sheet); background:transparent; box-shadow:inset 0 0 0 1px var(--color-ink-soft); }
+.voice-record:disabled, .voice-dock-mic:disabled { opacity:.55; }
+.voice-dock-mic { background:var(--color-ink); color:var(--color-sheet); padding:10px 14px; }
+.voice-transcript { border-block:1px solid var(--color-ink-soft); padding:12px 0; }
+.voice-level { display:flex; align-items:center; gap:12px; color:var(--color-ink-soft); font-size:13px; }
+.voice-level meter { width:auto; flex:1; height:10px; accent-color:var(--color-tape); }
+.voice-transcript-title { display:flex; align-items:center; justify-content:space-between; font-weight:650; font-size:14px; color:var(--color-tape); }
+.voice-transcript p { margin:7px 0; font-size:19px; line-height:1.45; overflow-wrap:anywhere; }
+.voice-transcript .voice-partial { font-style:italic; color:var(--color-ink-soft); }
+.voice-transcript summary { cursor:pointer; padding:5px 0; font-size:14px; }
+.voice-transcript ol { max-height:180px; overflow:auto; list-style:decimal inside; }
+.voice-transcript li { padding:3px 0; overflow-wrap:anywhere; }
+.capture-layout .capture-head { position:static; min-width:0; }
+.fitting-dock { padding:8px 16px max(8px,env(safe-area-inset-bottom)); border-top:1px solid var(--color-rule); }
+.fitting-voice-settings { color:var(--color-sheet); font-size:14px; }
+.fitting-voice-settings summary,.measure-missing summary { cursor:pointer; padding-block:8px; }
+.fitting-voice-settings > div,.fitting-voice-settings > label { margin-inline:0; }
+.measure-board {
+  margin:14px 12px 4px; padding:14px; border:1px solid var(--color-rule); border-radius:10px;
+  color:var(--color-ink); background:var(--color-paper);
+}
+.measure-board header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.measure-board header > div { min-width:0; }
+.measure-board h2 { font:600 clamp(22px,3vw,28px)/1.16 var(--display,serif); overflow-wrap:anywhere; }
+.measure-board header p,.measure-feedback,.measure-missing summary,.measure-requests h3 {
+  font-size:13px; color:var(--color-ink-3); line-height:1.4;
+}
+.measure-board header p { margin-top:3px; overflow-wrap:anywhere; }
+.measure-add,.measure-tabs button,.measure-missing button,.measure-picker button {
+  border:1px solid var(--color-rule); border-radius:6px; background:var(--color-sheet); color:var(--color-ink);
+}
+.measure-add { display:inline-flex; flex:none; align-items:center; gap:4px; min-height:38px; padding:4px 8px; font-size:13px; font-weight:600; }
+.measure-grid,.measure-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.measure-last { margin-top:8px; font-size:14px; line-height:1.4; }
+.measure-grid { margin-top:12px; }
+.measure-cell {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px;
+  min-height:48px; padding:6px 9px; text-align:start; background:var(--color-sheet);
+  border:1px solid var(--color-rule); border-radius:6px;
+}
+.measure-label { font-size:14px; line-height:1.15; overflow-wrap:anywhere; }
+.measure-cell strong { font:650 22px/1.1 var(--font-num); font-variant-numeric:tabular-nums; }
+.measure-cell[data-state=empty] strong { color:var(--color-ink-3); font-weight:400; }
+.measure-cell[data-state=pending] { border-style:dashed; border-color:var(--color-ink-3); }
+.measure-cell[data-latest=true] { border-color:var(--color-ink); }
+.measure-cell[data-flagged=true] { border-color:var(--color-red); }
+/* Heard but not yet approved: a dashed edge until the tailor says “हाँ” or moves on. */
+.measure-cell[data-unchecked=true] { border-style:dashed; }
+.measure-cell small { grid-column:1 / -1; font-size:12px; line-height:1.3; color:var(--color-ink-3); }
+.measure-feedback,.measure-requests,.measure-missing,.measure-prompt { margin-top:9px; }
+.measure-feedback:empty { display:none; }
+.measure-prompt { width:100%; padding:8px; border:1px solid var(--color-ink); border-radius:6px; font-weight:600; text-align:start; background:var(--color-tape-soft); }
+.measure-requests { padding-top:8px; border-top:1px solid var(--color-rule); }
+.measure-requests ul,.measure-tabs,.measure-missing > div { display:flex; gap:5px; flex-wrap:wrap; }
+.measure-requests li { font-size:14px; overflow-wrap:anywhere; }
+.measure-requests li:not(:last-child)::after { content:' ·'; color:var(--color-ink-3); }
+.measure-tabs { margin-top:8px; }
+.measure-tabs button,.measure-missing button { padding:5px 10px; min-height:38px; font-size:14px; }
+.measure-tabs button[aria-pressed=true] { background:var(--color-ink); color:var(--color-sheet); }
+.measure-missing summary { font-weight:600; }
+.measure-picker button { text-align:start; min-height:44px; padding:6px 10px; }
+.measure-board button:focus-visible,.measure-board summary:focus-visible,.fitting-voice-settings summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+@media (max-width:360px) {
+  .measure-board { margin-inline:8px; padding:10px; }
+  .measure-cell { gap:0 3px; padding-inline:6px; }
+}
+
+
+/* Garment picker: one tap chooses what is being stitched and opens the mic. */
+.garment-picker { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
+.garment-picker::-webkit-scrollbar { display:none; }
+.garment-picker button { flex:none; min-height:44px; padding:0 16px; border-radius:999px; font-weight:700; font-size:16px;
+  color:var(--color-sheet); box-shadow:inset 0 0 0 1.5px color-mix(in oklab, var(--color-sheet) 45%, transparent); }
+.garment-picker button[aria-pressed=true] { background:var(--color-tape); color:var(--color-ink); box-shadow:none; }
