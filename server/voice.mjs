@@ -1,4 +1,7 @@
 import express from 'express';
+import { answerChat } from '../api/ai/chat.js';
+import { rateLimited } from '../api/voice/_guard.js';
+import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from '../api/voice/_cloudflare.js';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -16,6 +19,7 @@ function envKey(name) {
   const path = process.env.NAAP_ENV_FILE || envFile;
   try { return existsSync(path) ? parseEnv(readFileSync(path,'utf8'))[name]?.trim() || '' : ''; } catch { return ''; }
 }
+const cfEnv = () => ({ CF_ACCOUNT_ID: envKey('CF_ACCOUNT_ID'), CF_API_TOKEN: envKey('CF_API_TOKEN'), CF_DAILY_MINUTES: envKey('CF_DAILY_MINUTES') || undefined });
 const hasCaptions = lang => existsSync(file('../.voice-model/captions-'+lang+'/am/final.mdl'));
 
 function speechWorker(script) {
@@ -135,14 +139,28 @@ export function voiceMiddleware() {
   app.use(voiceApi);
   return app;
 }
+export function aiMiddleware() { const app = express(); app.disable('x-powered-by'); app.use(aiApi); return app; }
 export const voiceApi = express.Router();
-voiceApi.use((req,res,next) => {
+/** Ask-Naap fallback for the self-hosted server and `vite preview`, behind the same Host/Origin checks as voice. */
+export const aiApi = express.Router();
+// A page on another site can point its own name at 127.0.0.1 (DNS rebinding) so that Origin and Host match.
+// Only names this server is really reached by are accepted: localhost, the loopback addresses, and NAAP_HOSTS.
+const HOSTS = new Set(['localhost','127.0.0.1','[::1]',...(process.env.NAAP_HOSTS ?? '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean)]);
+function localOnly(req,res,next) {
+  const hostName = (req.get('host') ?? '').toLowerCase().replace(/:\d+$/, '');
+  if (!HOSTS.has(hostName)) return res.sendStatus(403);
   const origin = req.get('origin');
   if (origin && !URL.canParse(origin)) return res.sendStatus(403);
   if (origin && new URL(origin).host !== req.get('host')) return res.sendStatus(403);
+  // A browser always sends Origin on a POST; a POST without one is a script using the shop's key.
+  if (req.method === 'POST' && !origin) return res.sendStatus(403);
   res.set('Cache-Control','no-store'); next();
-});
-voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key),voice:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
+}
+voiceApi.use(localOnly);
+aiApi.use(localOnly);
+// The shared limiter in api/voice/_guard.js: 12 questions a minute per address, as on Vercel.
+aiApi.post('/chat', (req,res) => rateLimited(req, 12) ? res.status(429).json({error:'Too many requests'}) : answerChat(req, res, key || undefined));
+voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key) || cloudflareConfigured(cfEnv()),voice:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
 voiceApi.get('/status', async (_req,res) => {
   voiceWarm();   // start the free voice too, so Naap's first sentence is not slowed by start-up
   try { await local.ready(); res.json({local:true}); } catch { res.json({local:false}); }
@@ -159,19 +177,32 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
       return res.json({text:await captions.transcribe(audio,lang)});
     }
     if (req.query.engine === 'groq') {
-      if (!key) return res.status(503).json({error:'Groq is not configured'});
-      const form = new FormData();
-      form.set('file',new Blob([audio],{type:'audio/wav'}),'phrase.wav');
-      form.set('model','whisper-large-v3'); form.set('language',lang);
-      form.set('temperature','0');
-      // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
-      const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
-        method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(20000)
-      });
-      if (!remote.ok) return res.status(remote.status===429?429:502).json({error:'Cloud recognition unavailable'});
-      const result = await remote.json();
-      if (typeof result.text !== 'string') return res.sendStatus(502);
-      return res.json({text:result.text});
+      // Groq first; when it is missing, busy or failing, Cloudflare Workers AI within its daily budget; else 429 so the
+      // browser's own recognition takes over (same order as the Vercel function).
+      const env = cfEnv();
+      if (!key && !cloudflareConfigured(env)) return res.status(503).json({error:'Groq is not configured'});
+      let wait = null;
+      if (key) {
+        try {
+          const form = new FormData();
+          form.set('file',new Blob([audio],{type:'audio/wav'}),'phrase.wav');
+          form.set('model','whisper-large-v3'); form.set('language',lang);
+          form.set('temperature','0');
+          // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
+          const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
+            method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(20000)
+          });
+          if (remote.ok) {
+            const result = await remote.json();
+            if (typeof result.text === 'string') return res.json({text:result.text,engine:'groq'});
+          } else if (remote.status === 429) wait = remote.headers.get('retry-after');
+        } catch { /* fall through to the backup */ }
+      }
+      if (cloudflareConfigured(env) && reserveCloudflare(wavSeconds(audio), env)) {
+        try { return res.json({text:await cloudflareWhisper(audio,lang,env),engine:'cloudflare'}); } catch { /* fall through */ }
+      }
+      res.set('Retry-After', wait || '20');
+      return res.status(429).json({error:'Cloud recognition unavailable'});
     }
     res.json({text:await local.transcribe(audio,lang)});
   } catch (e) { res.status(e.status===429?429:503).json({error:'Recognition unavailable'}); }
@@ -226,6 +257,7 @@ async function sarvamVoice(text, lang, apiKey) {
 voiceApi.get('/voices', (_req,res) => res.json({voices:Object.entries(FREE_VOICES).map(([id,name]) => ({id,name})), default:DEFAULT_VOICE}));
 
 voiceApi.post('/speak', speakJson, async (req,res) => {
+  // oxlint-disable-next-line no-control-regex -- strips control characters on purpose
   const text = typeof req.body?.text === 'string' ? req.body.text.replace(/[\u0000-\u001f]+/g,' ').trim() : '';
   const lang = ['hi','en','bn'].includes(req.body?.lang) ? req.body.lang : 'hi';
   if (!text || text.length > 400) return res.sendStatus(400);
@@ -237,7 +269,7 @@ voiceApi.post('/speak', speakJson, async (req,res) => {
   const rate = RATES.has(req.body?.rate) ? req.body.rate : '+0%';
   const id = createHash('sha256').update([apiKey ? 'sarvam' : 'edge', apiKey ? 'bulbul:v4-flash' : voice, rate, lang, text].join('|')).digest('hex').slice(0,40);
   const path = cacheDir + '/' + id + '.mp3';
-  res.set('Cache-Control','private, max-age=86400');
+  res.set('Cache-Control','no-store');
   try { if (statSync(path).size > 0) return res.type('audio/mpeg').send(readFileSync(path)); } catch { /* not cached yet */ }
   try {
     if (!inflight.has(id)) inflight.set(id, (apiKey ? sarvamVoice(text, lang, apiKey) : edgeVoice(text, voice, rate)).finally(() => inflight.delete(id)));

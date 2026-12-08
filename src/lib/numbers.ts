@@ -69,6 +69,19 @@ add(60, 'saath', 'sixty', 'साठ');
 add(70, 'sattar', 'seventy', 'सत्तर');
 add(80, 'assi', 'eighty', 'अस्सी');
 add(90, 'nabbe', 'ninety', 'नब्बे');
+// 61–99: chest and hip in centimetres, or a long lehenga length.
+add(61, 'iksath', 'इकसठ'); add(62, 'baasath', 'basath', 'बासठ'); add(63, 'tirsath', 'तिरसठ'); add(64, 'chaunsath', 'चौंसठ', 'चौसठ');
+add(65, 'painsath', 'पैंसठ'); add(66, 'chhiyasath', 'छियासठ'); add(67, 'sadsath', 'सड़सठ', 'सडसठ'); add(68, 'adsath', 'अड़सठ', 'अडसठ');
+add(69, 'unhattar', 'उनहत्तर');
+add(71, 'ikhattar', 'इकहत्तर'); add(72, 'bahattar', 'बहत्तर'); add(73, 'tihattar', 'तिहत्तर'); add(74, 'chauhattar', 'चौहत्तर');
+add(75, 'pachhattar', 'pachattar', 'पचहत्तर'); add(76, 'chhihattar', 'छिहत्तर'); add(77, 'sathattar', 'सतहत्तर'); add(78, 'athhattar', 'अठहत्तर');
+add(79, 'unyasi', 'unasi', 'उन्यासी', 'उनासी');
+add(81, 'ikyasi', 'इक्यासी'); add(82, 'bayasi', 'बयासी'); add(83, 'tirasi', 'तिरासी'); add(84, 'chaurasi', 'चौरासी');
+add(85, 'pachasi', 'पचासी'); add(86, 'chhiyasi', 'छियासी'); add(87, 'sattasi', 'सत्तासी'); add(88, 'atthasi', 'अट्ठासी');
+add(89, 'navasi', 'नवासी');
+add(91, 'ikyanve', 'इक्यानवे'); add(92, 'baanve', 'बानवे'); add(93, 'tiranve', 'तिरानवे'); add(94, 'chauranve', 'चौरानवे');
+add(95, 'panchanve', 'पंचानवे', 'पचानवे'); add(96, 'chhiyanve', 'छियानवे'); add(97, 'sattanve', 'सत्तानवे'); add(98, 'atthanve', 'अट्ठानवे');
+add(99, 'ninyanve', 'निन्यानवे');
 
 
 // Bengali numbers: Bengali script, Latin, and the Devanagari spellings a Hindi recognizer writes for them.
@@ -97,7 +110,9 @@ export const PREFIX: Record<string, number> = { saade: 0.5, saadhe: 0.5, sade: 0
 export const STANDALONE: Record<string, number> = { dedh: 1.5, derh: 1.5, 'डेढ़': 1.5, 'डेढ': 1.5, dhai: 2.5, dhaai: 2.5, 'ढाई': 2.5, aadha: 0.5, adha: 0.5, half: 0.5, 'आधा': 0.5 };
 const POINT = new Set(['point', 'dashamlav', 'dashmlav', 'दशमलव', 'पॉइंट', 'पॉइंट्स', 'पोइंट']);
 const HALF_SUFFIX = [['aur', 'aadha'], ['aur', 'adha'], ['and', 'a', 'half'], ['and', 'half'], ['half'], ['aadha'], ['और', 'आधा'], ['आधा']];
-const QUARTER_SUFFIX = [['and', 'a', 'quarter'], ['quarter'], ['pauna']];
+const QUARTER_SUFFIX = [['and', 'a', 'quarter'], ['and', 'one', 'quarter'], ['and', '1', 'quarter'], ['quarter'], ['pauna']];
+// “14 and three quarters” = 14.75 (checked before the quarter forms, which it starts like).
+const THREE_QUARTER_SUFFIX = [['and', 'three', 'quarters'], ['and', 'three', 'quarter'], ['and', '3', 'quarters'], ['and', '3', 'quarter'], ['three', 'quarters'], ['three', 'quarter']];
 
 // A Hindi transcriber can write an English number in Devanagari (“थर्टी टू”).
 const englishTens:Record<string,number> = {twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,
@@ -134,6 +149,8 @@ export function foldNumbers(tokens: string[]): Tok[] {
     } else if (w in PREFIX && i + 1 < tokens.length) {
       const b = base(tokens[i + 1]) ?? STANDALONE[tokens[i + 1]];
       if (b !== undefined) { value = b + PREFIX[w]; used = 2; }
+      // “सवा सौ” = 125, “पौने हज़ार” = 750: the multiplier below scales 1¼ / ¾.
+      else if (tokens[i + 1] in MULT) { value = 1 + PREFIX[w]; used = 1; }
     } else if (w in STANDALONE && !(w === 'half' || w === 'aadha' || w === 'adha' || w === 'आधा')) {
       value = STANDALONE[w]; used = 1;
     } else if (w in MULT && (i === 0 || base(tokens[i - 1]) === undefined)) {
@@ -167,10 +184,16 @@ export function foldNumbers(tokens: string[]): Tok[] {
         value = value + dv / Math.pow(10, digits); j += 2; weak = false;
       } else {
         const h = matchSeq(tokens, j, HALF_SUFFIX);
+        const tq = h ? 0 : matchSeq(tokens, j, THREE_QUARTER_SUFFIX);
+        const q = h || tq ? 0 : matchSeq(tokens, j, QUARTER_SUFFIX);
         if (h) { value += 0.5; j += h; weak = false; }
-        else {
-          const q = matchSeq(tokens, j, QUARTER_SUFFIX);
-          if (q) { value += 0.25; j += q; weak = false; }
+        else if (tq) { value += 0.75; j += tq; weak = false; }
+        else if (q) { value += 0.25; j += q; weak = false; }
+        // “चौंतीस साढ़े” (the fraction heard after the number, often at a cut): 34.5. Only when no number follows,
+        // so “चौंतीस, साढ़े पैंतीस” stays a correction to 35.5.
+        else if (tokens[j] in PREFIX && PREFIX[tokens[j]] > 0 && !weak
+          && base(tokens[j + 1] ?? '') === undefined && STANDALONE[tokens[j + 1] ?? ''] === undefined && !(tokens[j + 1] in MULT)) {
+          value += PREFIX[tokens[j]]; j += 1;
         }
       }
     }

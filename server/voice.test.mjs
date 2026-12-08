@@ -24,13 +24,32 @@ it('posts selected Groq requests as audio, exposes availability and forwards quo
     assert.equal(info.groq,true);
     assert.ok(!JSON.stringify(info).includes('fixture-key'));
     const audio=Buffer.alloc(50);audio.write('RIFF');audio.write('WAVE',8);
-    const request=()=>realFetch(url+'/transcribe?lang=hi&engine=groq',{method:'POST',headers:{'Content-Type':'audio/wav'},body:audio});
-    assert.deepEqual(await (await request()).json(),{text:'कमर सत्ताईस'});
+    const request=(headers={Origin:new URL(url).origin})=>realFetch(url+'/transcribe?lang=hi&engine=groq',{method:'POST',headers:{'Content-Type':'audio/wav',...headers},body:audio});
+    assert.equal((await request({})).status,403,'a script with no Origin cannot use the shop key');
+    assert.deepEqual(await (await request()).json(),{text:'कमर सत्ताईस',engine:'groq'});
     assert.equal(posted[0].body.get('model'),'whisper-large-v3');
     assert.equal(posted[0].body.get('language'),'hi');
     assert.equal(posted[0].body.get('file').size,audio.length);
     assert.equal(posted[0].headers.Authorization,'Bearer fixture-key');
     assert.equal((await request()).status,429);
+    // Self-hosted backup: Groq busy → Cloudflare Workers AI, with the account and token from the environment.
+    process.env.CF_ACCOUNT_ID='acct-fixture'; process.env.CF_API_TOKEN='cf-fixture';
+    const { resetCloudflareBudget } = await import('../api/voice/_cloudflare.js'); resetCloudflareBudget();
+    const cf=[];
+    globalThis.fetch=async (input,options)=>{
+      if (String(input)==='https://api.groq.com/openai/v1/audio/transcriptions') return new Response('',{status:429,headers:{'retry-after':'7'}});
+      if (String(input).startsWith('https://api.cloudflare.com/')) { cf.push([String(input),options]); return Response.json({result:{text:'कमर अट्ठाईस'}}); }
+      return realFetch(input,options);
+    };
+    assert.deepEqual(await (await request()).json(),{text:'कमर अट्ठाईस',engine:'cloudflare'});
+    assert.match(cf[0][0],/accounts\/acct-fixture\/ai\/run\/@cf\/openai\/whisper-large-v3-turbo$/);
+    assert.equal(cf[0][1].headers.Authorization,'Bearer cf-fixture');
+    assert.equal(JSON.parse(cf[0][1].body).audio,audio.toString('base64'));
+    globalThis.fetch=async (input,options)=>String(input).startsWith('https://api.') ? new Response('',{status:500}) : realFetch(input,options);
+    const both=await request();
+    assert.equal(both.status,429,'both clouds down: the browser takes over');
+    assert.ok(both.headers.get('retry-after'));
+    delete process.env.CF_ACCOUNT_ID; delete process.env.CF_API_TOKEN;
   } finally {
     globalThis.fetch=realFetch;
     if (originalKey===undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY=originalKey;
@@ -58,7 +77,7 @@ it('speaks with Sarvam, caches each sentence, validates input and reports when t
     calls.push(JSON.parse(options.body));
     return Response.json({ request_id: 'x', audios: [Buffer.from('ID3fake-mp3').toString('base64')] });
   };
-  const say = (body) => realFetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const say = (body) => realFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(body) });
   try {
     process.env.SARVAM_API_KEY = '';
     process.env.NAAP_FREE_VOICE = '0';
@@ -85,4 +104,20 @@ it('speaks with Sarvam, caches each sentence, validates input and reports when t
     await new Promise(resolve => server.close(resolve));
     rmSync(cache, { recursive: true, force: true });
   }
+});
+
+it('refuses a page that reached this computer under another name (DNS rebinding)', async () => {
+  const { voiceApi } = await import('./voice.mjs');
+  const http = await import('node:http');
+  const app = express(); app.use('/api/voice', voiceApi);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const port = server.address().port;
+  const get = (host) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: '/api/voice/providers', headers: { Host: host } }, r => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+  });
+  try {
+    assert.equal(await get('evil.example:' + port), 403);
+    assert.equal(await get('localhost:' + port), 200);
+    assert.equal(await get('127.0.0.1:' + port), 200);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });

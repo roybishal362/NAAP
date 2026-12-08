@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/u4luupmpEKQ"><img alt="Watch the 3-minute demo" src="https://img.shields.io/badge/demo-3%20min%20video-792c4b?style=for-the-badge"></a>
-  <a href="https://naap-eight.vercel.app/"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-open-2e7d32?style=for-the-badge"></a>
-  <img alt="84 tests passing" src="https://img.shields.io/badge/tests-84%20passing-2e7d32?style=for-the-badge">
+  <a href="https://youtu.be/u4luupmpEKQ"><img alt="Watch the 3-minute demo" src="https://img.shields.io/badge/demo-3%20min%20video-1A1917?style=for-the-badge"></a>
+  <a href="https://naap-eight.vercel.app/"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-open-F2C230?style=for-the-badge&labelColor=1A1917"></a>
+  <img alt="166 tests passing" src="https://img.shields.io/badge/tests-166%20passing-116B34?style=for-the-badge">
   <img alt="Node 22" src="https://img.shields.io/badge/node-22.x-339933?style=for-the-badge">
   <img alt="Runs with Docker, no keys needed" src="https://img.shields.io/badge/docker-no%20keys%20needed-2496ED?style=for-the-badge">
 </p>
@@ -21,64 +21,85 @@ Naap is a voice-first measurement and order book for tailors. A tailor keeps bot
 
 > **Built for:** the Wispr Flow × Scaler hackathon, *Build for Bharat*, Round 2 · **Theme:** Livelihoods and small business · **Team:** Potato_Slay
 
-**Quick links:** [Demo video](https://youtu.be/u4luupmpEKQ) · [Live app](https://naap-eight.vercel.app/) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Testing](#testing-and-results) · [Deploy](#deploy) · [Known limitations](#known-limitations)
+**Quick links:** [Demo video](https://youtu.be/u4luupmpEKQ) · [Live app](https://naap-eight.vercel.app/) · [Sample shop](https://naap-eight.vercel.app/?sample) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Testing](#testing-and-results) · [Deploy](#deploy) · [Known limitations](#known-limitations)
 
 ---
 
 ## Demo
 
-[![Naap demo: the problem, the fix, and a live fitting](docs/demo-thumbnail.jpg)](https://youtu.be/u4luupmpEKQ)
+[![Naap demo: the problem, the fix, and a scripted fitting](docs/demo-thumbnail.jpg)](https://youtu.be/u4luupmpEKQ)
 
-A 2:53 film: the problem, how Naap solves it, and a fitting recorded from the real app. The recognition, parsing and replies in the film are the app's own. Only the tailor's voice is played through a virtual microphone.
+A 2:53 film: the problem, how Naap solves it, and a fitting recorded from the real app. The recognition, parsing and replies in the film are the app's own. Only the tailor's voice is played through a virtual microphone. The film was recorded before the order book was redesigned (December 2026); the fitting works the same way, and the screenshots below show the current app.
 
 ## The problem
 
 India has about **11 million custom tailors**, up from under 4 million in 2005. About **71% of them are women**, and most work from a one-room shop or from home ([Data For India, PLFS](https://www.dataforindia.com/the-rise-of-custom-tailoring/); [Lady tailors](https://www.dataforindia.com/lady-tailors/)).
 
-A single fitting is 10 to 15 measurements, taken with both hands on the tape. The numbers are shouted to a helper, written on scraps, or remembered. One misheard value, such as *पौने चौदह* written down as 14, and the garment is cut wrong and has to be made again. The tailoring apps we found are typed forms, and none is voice-first.
+A single fitting is 10 to 15 measurements, taken with both hands on the tape. The numbers are shouted to a helper, written on scraps, or remembered. One misheard value, such as *पौने चौदह* written down as 14, and the garment is cut wrong and has to be made again. Most tailoring apps we found are typed forms. At least one (Taive) now accepts a spoken order; Naap is built around the fitting itself: both hands on the tape, the tailor talking, Naap listening, reading back and checking each value.
 
 ## What Naap does
 
 **Fitting by voice**
-- Tap a garment (ब्लाउज़, कुर्ती, कुर्ता, सलवार, पैंट, लहंगा and more) and keep measuring: *"छाती चौंतीस… कमर अट्ठाईस… कंधा साढ़े चौदह"*. Each value lands on the slip as it is heard.
+- Tap a garment (ब्लाउज़, कुर्ती, कुर्ता, सलवार, पैंट, लहंगा, शर्ट, कोट, बंद गला, शेरवानी and more) and keep measuring: *"छाती चौंतीस… कमर अट्ठाईस… कंधा साढ़े चौदह"*. Each value lands on the slip as it is heard.
 - **Naap never talks over her.** While she measures, it stays silent. At a natural pause it reads back what it heard: *"छाती 34, कमर 28। लिख दूँ?"*
 - **Approve or correct by voice.** *"हाँ"* or *"लिख दो"* approves. *"नहीं, तीस"* fixes the last value. Moving on to the next measurement also counts as approval. Values not yet approved keep a dashed border.
+- **Whose order?** If she finishes without saying the customer's name, Naap asks *"किसका ऑर्डर है?"* once; a bare *"प्रिया"* or *"Priya ji"* answers it.
+- **Never loses a slip.** An unfinished order survives ✕, the back gesture, a reload or a phone call, and is offered back the next time.
+- **If the cloud is busy or the network drops,** the fitting carries on with the phone's own speech recognition.
+- **A repeat customer starts from her last fit.** The old values appear in blue dashed "chalk" until each one is measured again, or the tailor confirms them all with *सब पहले जैसा ✓*. Nothing old is saved as new without a look.
+- **Trial changes are spoken as changes.** *"बाजू दो इंच छोटी"* becomes a proposal from the current value (15 → 13) that the tailor taps to accept. It is never written as "2". Every value also has −½, −¼, +¼, +½ buttons.
 - **Naap Check.** A value that jumps from the customer's last visit, falls outside normal sizes, or breaks body proportion is questioned on its own: *"Priya जी की छाती पिछली बार साढ़े 34 थी, अब 38। सही है?"*
 
 **Built for how tailors speak**
 - Hindi, Hinglish and Bengali numbers; the fractions साढ़े, सवा and पौने; and tailoring terms such as पूरी लंबाई, सीट की गोलाई, मुड्ढा, मोहरी, बाहें and झूल.
 - A repair layer corrects the common ways speech recognizers misspell tailoring Hindi (साड़े → साढ़े, हिपसाढ़े → हिप साढ़े, आज तीन → आस्तीन). It changes only tailoring vocabulary, so ordinary conversation is left alone.
-- Works in a noisy home or shop: children, a TV, a second tailor and a sewing machine. Background talk never becomes a measurement.
+- Built for a noisy home or shop: children, a TV, a second tailor and a sewing machine. Background talk is filtered: everyday sentences, and sentences that carry numbers (a date, an age, a price, a time), leave the slip unchanged in our tests. A number said right after a measurement word is written, and stays dashed until it is read back and approved.
 
 **The whole order book**
-- Customers with their measurement history, garments and design notes, a design catalogue, bills with advance and balance, and printable receipts.
-- WhatsApp sharing, a delivery calendar you can export to any calendar app, and a full backup download.
-- Four textile looks (Banarasi, Indigo block print, Bandhani, Kantha), a plain ledger, or any custom colour. Hindi and English.
+- **Today:** what is late, what is due, what is ready and waiting, and how much money can come in today. A morning brief, made by a fixed template from the shop's own records, can be read aloud.
+- **Orders** as a list, a table or a board, moving through नया → कटिंग → सिलाई → ट्रायल → तैयार → दे दिया. Every change has Undo and is kept in the order's history.
+- **Money:** each payment and refund with its method, dues sorted by age, and the day's and week's collections.
+- **Fit history:** each customer's measurements per garment over time, with the one that "fitted well" offered first next time.
+- **WhatsApp, without measurements:** a "ready" message with the balance and the shop's UPI ID, a trial call, a polite reminder. A separate **customer slip** (measurements, bill, payments, balance) is the customer's own copy.
+- **Cutter sheet** to print, with no prices or phone numbers, and the questions still open ("ask before cutting").
+- A design **catalogue** and showroom, a delivery reminder for the phone's calendar, Hindi and English, and the shop's own colour on bills.
 
-**Private by default**
-- Shop data is stored in the browser's IndexedDB, on the device. No accounts, no analytics, no trackers.
+**Naap से पूछें (Ask Naap)**
+- *"आज किसकी डिलीवरी है?"*, *"प्रिया का कितना बाकी है?"*, *"प्रिया ने 300 दिए"*, *"रिंकी का ब्लाउज़ तैयार"*: typed or spoken.
+- Answers come from rules running on the phone, from the shop's own book. Only a question the rules cannot read goes to a cloud model, and only the question's text is sent, never the book.
+- Nothing changes on its own. A payment, a status change or a reminder comes back as a proposal; the tailor taps **हाँ, करो**, and Undo is offered.
+
+**Works with no network**
+- After the first visit the app opens offline (a service worker keeps the app's files; the book is already on the phone). Recognition needs the network, so offline the tailor types.
+- A weekly reminder to make a backup, saved through the phone's share sheet (WhatsApp to herself, Drive, or Files).
+
+**Your shop's data stays on your phone**
+- Customers, orders and measurements are stored in the browser's IndexedDB, on the device. No accounts, no analytics, no trackers.
+- While measuring, speech is sent to a recognition service (Groq, or the browser's own), and Naap's spoken replies are made by a cloud voice. Settings explains this to the tailor in plain Hindi. See [Privacy and security](#privacy-and-security).
 
 **A natural voice, free**
 - Naap speaks in a neural voice with no key and no account. It falls back to the browser's voice automatically, and every sentence is cached, so repeated lines play instantly.
 
 ## Screenshots
 
+All taken from the sample shop (`/?sample`), which keeps its own database.
+
 <table>
   <tr>
-    <td align="center" valign="top"><img src="docs/screens/1-listening.jpg" width="230" alt="Listening: the measurement board fills as values are spoken"><br><sub><b>Hands-free fitting</b><br>Tap a garment and keep measuring</sub></td>
-    <td align="center" valign="top"><img src="docs/screens/2-naap-check.jpg" width="230" alt="Naap Check asks about an unusual value"><br><sub><b>Naap Check</b><br>An unusual value is questioned on its own</sub></td>
-    <td align="center" valign="top"><img src="docs/screens/3-readback.jpg" width="230" alt="Read-back at a pause, with approve and change buttons"><br><sub><b>Read-back at a pause</b><br>Approve with “हाँ”, or correct it</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/1-fitting-check.jpg" width="230" alt="The slip read back before saving, with measurements, delivery and bill"><br><sub><b>Check before saving</b><br>“हो गया” reads the whole slip back</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/2-repeat-fit.jpg" width="230" alt="A repeat order: last fit values shown in blue dashed chalk"><br><sub><b>Repeat customer</b><br>Last fit in chalk until re-measured or confirmed</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/3-today.jpg" width="230" alt="Today: money to collect, due today, ready, late"><br><sub><b>Today</b><br>Late first, then due, then ready</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top"><img src="docs/screens/4-slip.jpg" width="230" alt="The slip read back before saving"><br><sub><b>Check before saving</b><br>“हो गया” reads the whole slip back</sub></td>
-    <td align="center" valign="top"><img src="docs/screens/5-bill.jpg" width="230" alt="A bill with advance and balance"><br><sub><b>Bill and receipt</b><br>Advance, balance and WhatsApp sharing</sub></td>
-    <td align="center" valign="top"><img src="docs/screens/6-themes.jpg" width="230" alt="Theme choice with four textiles"><br><sub><b>Your shop's look</b><br>Four textiles, a plain ledger, or any colour</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/4-order.jpg" width="230" alt="An order: status track, money ledger, customer slip"><br><sub><b>The order</b><br>Status with Undo, payments, customer slip</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/5-ask.jpg" width="230" alt="Ask Naap: answers from the book, and a payment proposal to tap"><br><sub><b>Naap से पूछें</b><br>Answers from the book; changes only on “हाँ”</sub></td>
+    <td align="center" valign="top"><img src="docs/screens/6-fit-history.jpg" width="230" alt="A customer's measurement history per garment"><br><sub><b>Fit history</b><br>Every visit, per garment</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/screens/laptop.jpg" width="760" alt="The Naap home screen on a laptop"><br>
-  <sub>The same app on a laptop: the sidebar navigation for orders, customers, catalogue and settings.</sub>
+  <img src="docs/screens/laptop.jpg" width="760" alt="The Naap Today screen on a laptop: the day's work table, morning brief and the week's deliveries"><br>
+  <sub>The same book on a laptop: the day's work as a table, the morning brief, and the week's deliveries. Phones get a bottom bar, tablets a side rail.</sub>
 </p>
 
 ## How it works
@@ -106,7 +127,10 @@ flowchart LR
 | Conversation | `src/lib/conversation.ts` | One tested module decides what each phrase does and when Naap speaks |
 | Naap Check | `src/lib/check.ts` | Questions a value that jumps, falls outside normal sizes, or breaks body proportion |
 | Voice | `server/speak.py`, `api/voice/speak.py`, `src/lib/speech.ts` | Neural voice with a disk cache, early fetching, and a browser fallback |
-| Order book | `src/app/*`, `src/lib/db.ts`, `src/lib/billing.ts` | Screens, measurement board, calendar, catalogue, bills and themes |
+| Order book | `src/ui/*`, `src/lib/orders.ts`, `src/lib/history.ts`, `src/lib/db.ts`, `src/lib/billing.ts` | Today, orders, money, customers, settings; status timeline, payments, change log, fit history |
+| Fitting screen | `src/app/OrderScreen.tsx`, `src/app/MeasurementBoard.tsx` | The slip, chalk states, read-back, catalogue and bill |
+| Ask Naap | `src/lib/ask.ts`, `src/ui/Ask.tsx`, `api/ai/chat.js` | Rules on the phone; cloud fallback gets the question text only; proposals with Undo |
+| Offline | `public/sw.js` | App files cached; `/api` never cached |
 
 ## Quick start
 
@@ -126,12 +150,11 @@ Try these links:
 
 | Link | What you see |
 | --- | --- |
-| `/?demo` | A scripted fitting with Naap's voice. Tap **▶ डेमो शुरू करें**, because browsers only play sound after a tap. |
-| `/?themes=1&lang=hi` | The same sample studio in four textiles |
-| `/?preview=banarasi&lang=hi` | A full sample shop: customers, calendar, catalogue and bills |
-| `/?preview=indigo&view=voice&lang=hi` | The voice order screen |
+| `/?sample` | A full sample shop: 12 orders, customers with fit history, payments, a catalogue |
+| `/?demo` | The sample shop plus a scripted fitting with Naap's voice. Tap **▶ डेमो शुरू करें**, because browsers only play sound after a tap. |
+| `/` | The real book. The first visit asks for the shop's name and checks the microphone. |
 
-Sample studios keep their own database, so they never touch the shop's real records.
+The sample shop keeps its own database (`naap.demo`), so it never touches the real book. A purple band on every screen says so. Inside it, **बड़ी दुकान / ब्रांच** is a labelled preview on sample data (branches, a counter change reaching the cutter, a school uniform order split into sizes); it is not a live feature.
 
 ### Better recognition (optional)
 
@@ -152,7 +175,8 @@ Requires Node.js 22.
 ```sh
 npm ci
 npm run dev                  # http://localhost:5173, voice API included
-npm test                     # 84 tests
+npm test                     # 163 tests
+npm run test:py              # 3 Python tests for the Vercel voice function
 npm run lint                 # 0 errors
 npm run build && npm start   # production build on http://localhost:3000
 ```
@@ -179,17 +203,24 @@ Naap's voice was tested end to end, not only the parser. The `eval/` folder hold
 
 | What was tested | Result |
 | --- | --- |
-| 55 tailoring phrases, synthetic Hindi voice, on-device Whisper | Exact measurements rose from **47% to 91%** after the repair layer |
+| 55 tailoring phrases, synthetic Hindi voice, on-device Whisper | Exact measurements rose from **47% to 91%** after the repair layer. This is a development set: the repair rules were written from these same mishearings, so it is not a held-out score. |
 | Full 60–75 s fittings with a sewing machine, fan, TV, a customer talking, and corrections (synthetic) | Noisy blouse **7 of 8** and noisy kurti **7 of 8** fields exact. **No wrong value reached the slip.** Missing values stayed blank and Naap asked for them. |
-| One real 89 s recording from a home: two tailors, a customer, children, Hindi mixed with Bengali (via Groq) | पूरी लंबाई **36** and सीट की गोलाई **46** matched the tailor's notes. The bottom measurement was heard as **18**, while her note says 49. This is a known weak spot. |
+| One real 89 s recording from a home: two tailors, a customer, children, Hindi mixed with Bengali (via Groq) | Of the three values checked against the tailor's notes, two matched (पूरी लंबाई **36**, सीट की गोलाई **46**) and one was wrong: the bottom was heard as **18**, her note says 49. This is a known weak spot. |
 | Approval and finish phrases (*"हाँ"*, *"हाँ लिख दो"*, *"ठीक है लिख लो"*, *"बिल्कुल सही"*, *"होगया"*) | Recognised correctly |
 | 44 everyday sentences (*"दीदी चाय लोगी"*, *"साड़ी बहुत सुंदर है"* and others) | None changed, and none became a measurement |
+| Shop talk that contains numbers, from an independent review (*"शादी पच्चीस तारीख को है"*, *"मेरी बेटी बीस साल की है"*, *"बाहर तीस डिग्री है"*, 16 sentences) | Before the fix, 11 wrote a measurement. Now **none does**. |
+| Independent 160-phrase stress set (Hindi, Hinglish, English, Bengali, noisy spellings, money, dates, chatter, corrections) | **160 of 160 pass.** Includes “सवा सौ” = 125, “14 and three quarters”, “15 दिसंबर”, and centimetres converted to inches (66 cm → 26″, and Naap says it converted). The set was written by an independent reviewer; two expectations were updated once centimetre conversion was added. |
+| Cloud recognition busy (Groq answers 429 every time), in Chrome with a mocked API | The app retries for about 2 s, switches to the phone's own recognition, says *"आख़िरी नाप दोबारा बोलिए"*, and the fitting continues |
 | Live end-to-end runs (a virtual microphone feeding the real app) | Each run found real bugs. Each was fixed, with a test added. |
-| Responsive check: 9 screens at 360, 390, 820 and 1366 px | No sideways scrolling, stretched images or unreadable tap targets |
-| Automated tests (`npm test`) | **84 passing** |
+| Ask Naap rules: 60 tuning phrases (Hindi, Hinglish, English) | 60 of 60. This is the set the rules were written against. |
+| Ask Naap rules: 30 phrasings written separately and not tuned on | **26 of 30 (87%) on the first run.** The four misses had general causes (*आया*, money words, *प्लान*, *'s*), which were fixed; it now scores 30 of 30, so it is no longer a held-out score. |
+| Sample book isolation, backup restore, migration from the old book, proposal flow, customer slip and catalogue save (Chrome, scripted) | 11/11, 14/14, 9/9, 7/7 and 14/14 checks pass |
+| Offline: first visit online, then reload with the network off | The app, the sample orders and the fonts load; `/api` is never served from cache (10/10 checks) |
+| Responsive check: every screen at 360, 390, 820 and 1366 px | No sideways scrolling and no page errors |
+| Automated tests (`npm test` + `npm run test:py`) | **166 passing** (163 + 3) |
 | Docker build from a clean export, with no keys | Starts and serves the app, with the browser's speech service as fallback. The natural voice works. |
 
-**What these numbers do and do not show.** The strongest numbers come from synthetic speech. The one real recording shows the app works on real audio, and it also shows the gaps listed under [Known limitations](#known-limitations). More real fittings are the next step.
+**What these numbers do and do not show.** The strongest numbers come from synthetic speech, and the demo video is a scripted fitting with a synthetic tailor voice played into the real app. The one real recording shows the app works on real audio, and it also shows the gaps listed under [Known limitations](#known-limitations). More real fittings are the next step.
 
 ## Deploy
 
@@ -198,14 +229,14 @@ Naap's voice was tested end to end, not only the parser. The `eval/` folder hold
 The repository is ready for Vercel. `vercel.json` builds the Vite app and serves the voice API from `api/` as serverless functions: Groq recognition in Node, and Naap's natural voice in Python.
 
 1. Import this repository at [vercel.com/new](https://vercel.com/new). Vercel reads the settings from `vercel.json`.
-2. Optional: under **Settings → Environment Variables**, add `GROQ_API_KEY`.
+2. Optional: under **Settings → Environment Variables**, add `GROQ_API_KEY`, and `CF_ACCOUNT_ID` + `CF_API_TOKEN` for the backup recognizer.
 3. Deploy.
 
-The live example is at https://naap-eight.vercel.app/. On Vercel, local Whisper and live captions are not available. Recognition uses Groq when the key is set, and otherwise the browser's speech service.
+The live example is at https://naap-eight.vercel.app/. On Vercel, local Whisper and live captions are not available. Recognition uses Groq when the key is set; when Groq is busy or over its limit it uses Cloudflare Workers AI (Whisper large-v3 turbo) if configured, within a daily budget; and otherwise the browser's speech service.
 
 ### Docker
 
-`docker compose up --build`, as described in [Quick start](#quick-start). Compose reads `.env` when it exists and passes `GROQ_API_KEY` into the container.
+`docker compose up --build`, as described in [Quick start](#quick-start). Compose reads `.env` when it exists and passes `GROQ_API_KEY` and the optional `CF_*` keys into the container.
 
 ## Configuration
 
@@ -213,9 +244,15 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GROQ_API_KEY` | empty | Cloud recognition with Whisper large-v3 (Groq free plan) |
+| `GROQ_API_KEY` | empty | Cloud recognition with Whisper large-v3 (Groq free plan), and the Ask Naap fallback (`openai/gpt-oss-20b`) |
+| `CF_ACCOUNT_ID`, `CF_API_TOKEN` | empty | Backup recognizer on Cloudflare Workers AI when Groq is busy (Vercel and self-hosted) |
+| `CF_DAILY_MINUTES` | `180` | Audio minutes a day the backup may use (the free allowance is about 214) |
 | `NAAP_VOICE` | `en-US-EmmaMultilingualNeural` | Naap's voice, e.g. `hi-IN-SwaraNeural`, `hi-IN-MadhurNeural`, `bn-IN-TanishaaNeural` |
 | `NAAP_FREE_VOICE` | `1` | `0` uses the browser's voice only |
+| `NAAP_PUBLIC_ORIGIN` | empty | The public address of the deployment, e.g. `https://naap-eight.vercel.app` |
+| `NAAP_HOSTS` | empty | Self-hosting: extra host names the server answers to, comma-separated |
+| `HOST` | `127.0.0.1` | Address the server listens on (`0.0.0.0` inside Docker) |
+| `NAAP_ALLOWED_ORIGINS` | empty | Other sites allowed to use this voice API, comma-separated (e.g. a stage deployment) |
 | `SARVAM_API_KEY` | empty | Optional paid alternative voice. Leave empty. |
 | `NAAP_PYTHON` | `python` | Python for the local recognizer and voice workers |
 | `NAAP_MODEL` | `.voice-model` | An existing faster-whisper model folder |
@@ -225,17 +262,24 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 
 ## Privacy and security
 
-- **Shop data stays on the device**, in the browser's IndexedDB. **Backup** in Settings downloads a copy.
+- **Shop data stays on the device**, in the browser's IndexedDB, and Naap asks the browser to keep it permanently. **Backup** in Settings saves a copy through the phone's share sheet (or downloads it), Today reminds the tailor weekly, and **Restore from backup** checks the file and puts it back.
+- **Ask Naap** answers from rules on the phone. Only when the rules cannot read a question is its text (at most 300 characters) sent to Groq; names and amounts in the question go with it, but the book never does. The reply is checked on the phone before anything is shown, and any change waits for the tailor's tap.
+- **WhatsApp messages never include measurements**, except the customer slip, which the tailor chooses to send.
 - **Audio is handled in memory and is not stored.** With the local recognizer, audio never leaves the computer. With Groq enabled, each phrase is sent to Groq. Without either, the browser's speech service is used, and Chrome sends that audio to Google.
-- **Naap's spoken sentences** can include a customer's first name. They are sent to Microsoft's neural voice service unless `NAAP_FREE_VOICE=0` is set.
-- **Keys stay on the server** and are never sent to the browser. The voice API accepts requests only from its own site, caps audio at 1 MB and text at 400 characters, and validates every input.
+- **Naap's spoken sentences** include the customer's name, measurements, prices and delivery dates. They are sent to Microsoft's neural voice service to be spoken. On a self-hosted server, `NAAP_FREE_VOICE=0` turns this off and the browser's voice is used instead.
+- **Keys stay on the server** and are never sent to the browser. The voice API accepts only Naap's own pages: a fixed list of sites (`NAAP_PUBLIC_ORIGIN`, `NAAP_ALLOWED_ORIGINS`), plus the deployment's own address on Vercel. Requests without an `Origin` header are refused. This stops other websites from using the voice through a visitor's browser. It does not stop a script, so every route is also rate-limited: per address (20 recognitions and 40 spoken sentences a minute), plus an overall cap of 15 recognitions a minute per server instance, kept below Groq's limit. Audio is capped at 1 MB and text at 400 characters, and every input is validated. Voice audio is sent with `Cache-Control: no-store`.
+- **Security headers** (`vercel.json`): a strict Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, a same-origin referrer policy, a Permissions-Policy that allows only the microphone, and Cross-Origin-Opener and Cross-Origin-Resource policies.
+- **Self-hosting:** the server listens on `127.0.0.1` by default and answers only to the host names in `NAAP_HOSTS` (plus localhost), which blocks DNS-rebinding attacks.
+- **Backups are untrusted input.** Restore checks every field, refuses a damaged or oversized file, downloads a copy of the current book first, and offers Undo.
 - **No accounts, analytics or trackers.** `.env` is excluded from git and from Docker builds, and `.env.example` contains only empty values.
 
 ## Dependencies, cost and outage risk
 
 | Dependency | Used for | Cost | If it is unavailable |
 | --- | --- | --- | --- |
-| [Groq](https://console.groq.com/docs/rate-limits), Whisper large-v3 | Cloud recognition | Free plan, rate-limited | Local Whisper if installed, otherwise the browser |
+| [Groq](https://console.groq.com/docs/rate-limits), Whisper large-v3 | Cloud recognition | Free plan, rate-limited | Cloudflare backup if configured, local Whisper if installed, otherwise the browser |
+| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), Whisper large-v3 turbo | Backup recognition | Free daily allowance, then about $0.0005 a minute; capped by `CF_DAILY_MINUTES` | The browser |
+| Groq, `openai/gpt-oss-20b` | Ask Naap, for questions the rules cannot read | Free plan | The rules still answer what they can; otherwise Naap says it did not understand and shows example questions |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) with [Collabora's small Hindi model](https://huggingface.co/collabora/faster-whisper-small-hindi) | Offline recognition | Free, runs on a CPU | Browser speech service |
 | Browser Web Speech API | Fallback recognition | Free | Type the values |
 | [Vosk](https://alphacephei.com/vosk/models), small Hindi and Indian English | Live captions (self-hosted only) | Free | No live captions; final transcripts are unaffected |
@@ -252,14 +296,16 @@ Running a shop on Naap costs nothing today. If a paid tier is ever needed, it is
 - **Offline recognition needs a 2.3 GB model download** and runs on the CPU. Live captions are available only on the self-hosted server.
 - **Local recognition is not available on Vercel.** The live site uses Groq (key configured) or the browser's speech service.
 - **Browser speech recognition depends on the browser.** Chrome and Edge work best.
-- **Each device keeps its own data.** Sync between devices is not built yet. Use **Backup** to move data.
+- **Each device keeps its own data.** Sync between devices is not built yet. Use **Backup** and **Restore from backup** in Settings to move data.
+- **Menswear words** (वास्कट, बंद गला, सदरी, इनसीम and others) were added from common usage and have not yet been checked with a working men's tailor.
+- **The Cloudflare backup recognizer** is tested against a mocked API; it has not yet been run against a live account.
 
 ## Roadmap
 
 - Test with more working tailors, and publish an accuracy log from real fittings
 - A Bengali interface and a Bengali voice
 - Sync between a shop's devices
-- An installable phone app (the web app manifest is already included)
+- Branches and a cutter's view (shown today only as a labelled preview on sample data)
 
 ## Project structure
 
@@ -267,10 +313,11 @@ Running a shop on Naap costs nothing today. If a paid tier is ever needed, it is
 api/        Vercel serverless functions: Groq recognition, natural voice, provider status
 docs/       Screenshots and the demo thumbnail used in this README
 eval/       Voice test bench: corpus, synthesis, end-to-end runner and scoring
-public/     Icons, link-preview image, textile images, audio worklet
+public/     Icons, link-preview image, audio worklet, service worker
 server/     Express server, recognizer and voice workers (Python), server tests
-src/app/    Screens: order and voice capture, measurement board, calendar, catalogue, themes
-src/lib/    Voice pipeline, repair layer, parser, conversation, storage and billing (with tests)
+src/ui/     The book: shell, Today, orders, order page, customers, money, Ask, settings, onboarding, preview
+src/app/    The fitting screen, measurement board, catalogue and showroom
+src/lib/    Voice pipeline, repair layer, parser, conversation, Ask rules, storage, history and billing (with tests)
 ```
 
 ## Acknowledgements

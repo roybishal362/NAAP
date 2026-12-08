@@ -1,24 +1,34 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+// Naap app shell (Direction "Ink & Tape").
+// Phone < 600: bottom bar आज · ऑर्डर · [फिटिंग] · ग्राहक · और.  Tablet 600–1199: 88 px rail.  Laptop ≥ 1200: sidebar + top bar with the omnibox.
+// Screens are history entries, so Android's back button walks back through them instead of leaving the app.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Icon } from './app/icons.tsx';
-import { Calendar } from './app/Calendar.tsx';
+import { useLiveQuery } from 'dexie-react-hooks';
 import OrderScreen from './app/OrderScreen.tsx';
-import { Brand, Customers, CustomerDetail, Home, Onboarding, Orders, Saved, SettingsScreen } from './app/screens.tsx';
+import { Onboarding } from './ui/Onboarding.tsx';
+import { saveBackup, SettingsPage, snapshot } from './ui/SettingsPage.tsx';
 import { Catalogue, DesignGallery } from './app/Catalogue.tsx';
 import { addDesign } from './lib/catalogue.ts';
-import { emptyDraft } from './lib/draft.ts';
-import { populatePreview } from './app/previewData.ts';
-import { palette, previewId } from './app/themes.ts';
+import { emptyDraft, type Draft } from './lib/draft.ts';
 import { useSettings, type Settings } from './app/settings.ts';
-import { t } from './app/i18n.ts';
-import type { Draft } from './lib/draft.ts';
-import { db, upsertCustomer, type Order } from './lib/db.ts';
+import { db, type Order } from './lib/db.ts';
+import { seedSampleShop } from './app/sampleData.ts';
+import { sampleShop, scriptedDemo } from './lib/workspace.ts';
 import { matchNames } from './lib/translit.ts';
-
-type Screen =
-  | { name: 'calendar' } | { name: 'home' } | { name: 'orders' } | { name: 'customers'; query?: string } | { name: 'settings' } | { name: 'catalogue' } | { name: 'showroom' }
-  | { name: 'order'; initial?: Draft; demo?: string[]; key: number }
-  | { name: 'customer'; id: number } | { name: 'saved'; order: Order; history?: boolean };
+import { shopDay } from './lib/orders.ts';
+import { IconSprite, I, type IconName } from './ui/Icon.tsx';
+import { Toasts, tr, useToast } from './ui/kit.tsx';
+import { Today } from './ui/Today.tsx';
+import { Orders } from './ui/Orders.tsx';
+import { OrderDetail } from './ui/OrderDetail.tsx';
+import { CustomerPage, Customers } from './ui/Customers.tsx';
+import { MoneyScreen } from './ui/Money.tsx';
+import { Ask } from './ui/Ask.tsx';
+import { Preview } from './ui/Preview.tsx';
+import type { Screen, Shop } from './ui/types.ts';
+import type { Lang } from './lib/format.ts';
+import './ui/naap.css';
+import { localDay } from './lib/schedule.ts';
 
 // Demo script: a returning customer, a misheard number caught by Naap Check, fillers cleaned, read-back, save.
 export const DEMO = [
@@ -35,161 +45,184 @@ export const DEMO = [
   'haan theek hai',
 ];
 
-/** Sample shop so the app opens mid-use; includes Priya's last blouse for the Naap Check demo. */
-export async function loadSample() {
-  const today = new Date();
-  const iso = (n: number) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + n);
-    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-  };
-  const day = 864e5;
-  const sample = [
-    { name: 'Priya', phone: '9829041736', items: [{ garment: 'blouse', measurements: { chest: 34.5, waist: 28, shoulder: 14.5, length: 15, sleeve_length: 11, sleeve_round: 12, armhole: 16, neck_front: 7, neck_back: 9 } }], price: 650, advance: 650, delivery: iso(-40), status: 'delivered' as const, ago: 45 },
-    { name: 'Sunita Devi', phone: '9826012345', items: [{ garment: 'kurti', measurements: { chest: 38, waist: 34, hip: 40, shoulder: 14.5, length: 42, sleeve_length: 16 } }], price: 650, advance: 200, delivery: iso(0), status: 'stitching' as const, ago: 4 },
-    { name: 'Rekha Agarwal', items: [{ garment: 'lehenga', measurements: { waist: 29, hip: 38, length: 41 } }, { garment: 'blouse', measurements: { chest: 35, waist: 30, shoulder: 14, length: 14.5 } }], price: 4200, advance: 1900, delivery: iso(0), status: 'ready' as const, ago: 9 },
-    { name: 'Meena', items: [{ garment: 'blouse', measurements: { chest: 34, waist: 30, shoulder: 14, length: 14.5, sleeve_length: 10, armhole: 15, neck_front: 7, neck_back: 9 } }, { garment: 'petticoat', measurements: { waist: 32, length: 39 } }], price: 900, advance: 500, delivery: iso(1), status: 'cutting' as const, ago: 3 },
-    { name: 'Fatima Sheikh', items: [{ garment: 'salwar', measurements: { waist: 31, hip: 39, length: 38, bottom: 14 } }, { garment: 'kurti', measurements: { chest: 37, waist: 33, length: 40 } }], price: 1300, advance: 400, delivery: iso(2), status: 'stitching' as const, ago: 2 },
-    { name: 'Anita Verma', phone: '9876543210', items: [{ garment: 'petticoat', measurements: { waist: 30, length: 38 } }], price: 250, delivery: iso(-1), status: 'stitching' as const, ago: 6 },
-  ];
-  await db.transaction('rw', db.customers, db.orders, db.designs, async () => {
-    if (!await db.designs.count()) await db.designs.add({ title:'Boat-neck cotton kurti', garment:'kurti', kind:'offering', description:'Boat neckline with a cotton lining · बोट नेक और सूती अस्तर', price:500, materials:[{name:'Cotton lining · सूती अस्तर', quantity:2, unit:'m', rate:75}], updatedAt:Date.now() });
-    if (await db.customers.count()) return;
-    for (const s of sample) {
-      const example = s.name === 'Sunita Devi';
-      const c = await upsertCustomer(s.name, s.phone);
-      if (example) await db.customers.update(c.id!, { homeName: 'Suni', address: 'Gulab House, Lane 4', preferences: 'Soft cotton · सूती कपड़ा' });
-      const at = Date.now() - s.ago * day;
-      await db.orders.add({ customerId: c.id!, customerName: c.name, phone: s.phone, address: example ? 'Gulab House, Lane 4' : undefined,
-        items: example ? s.items.map((item) => ({ ...item, design: 'Boat neck · बोट नेक' })) : s.items,
-        materials: example ? [{ name: 'Cotton lining · सूती अस्तर', quantity: 2, unit: 'm', rate: 75 }] : undefined,
-        price: example ? 500 : s.price, advance: s.advance, delivery: s.delivery, status: s.status, createdAt: at, updatedAt: at });
-    }
-  });
+function useMedia(q: string) {
+  const [m, setM] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const mq = matchMedia(q); const on = () => setM(mq.matches); mq.addEventListener('change', on); return () => mq.removeEventListener('change', on); }, [q]);
+  return m;
 }
 
 export default function App() {
   const [s, set] = useSettings();
-  useLayoutEffect(() => {
-    const root=document.documentElement;
-    root.dataset.textile=s.theme;
-    const tokens=palette(s.theme,s.accent);
-    for(const [key,value] of Object.entries(tokens)) root.style.setProperty(key,value);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',tokens['--dye']);
-  },[s.theme,s.accent]);
-  useEffect(()=>{
-    if (!previewId) return;
-    const url = new URL(location.href);
-    if (url.searchParams.has('lang')) {
-      url.searchParams.delete('lang');
-      history.replaceState(history.state,'',url);
-    }
-  },[]);
-  return <>
-    {previewId && <div className="preview-bar"><a href={'?themes=1&lang='+s.lang}><Icon name="back" size={15}/>{s.lang==='hi' ? 'सभी थीम' : 'All themes'}</a>
-      <span>{s.lang==='hi' ? 'नमूना स्टूडियो' : 'Sample studio'}</span><button onClick={()=>set({lang:s.lang==='hi'?'en':'hi'})}>{s.lang==='hi' ? 'English' : 'हिन्दी'}</button></div>}
-    <Studio s={s} set={set}/>
-  </>;
+  const lang = s.lang;
+  // Browsers only let a page speak after a tap, so the demo link waits for one (otherwise Naap's voice is muted).
+  const [tapped, setTapped] = useState(!scriptedDemo);
+  const [ready, setReady] = useState(!sampleShop);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { document.documentElement.lang = lang; document.title = lang === 'hi' ? 'नाप · दर्ज़ी की बही' : 'Naap · The tailor’s book'; }, [lang]);
+  useEffect(() => {
+    if (!sampleShop || !tapped) return;
+    seedSampleShop(lang).then(() => setReady(true)).catch(() => setFailed(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tapped]);
+
+  let body: ReactNode;
+  if (failed) body = <div className="main"><p className="empty card">{tr(lang)('नमूना दुकान खुल नहीं पाई।', 'The sample shop could not be opened.')}</p>
+    <button className="btn btn-primary" onClick={() => location.reload()}>{tr(lang)('फिर कोशिश करें', 'Try again')}</button></div>;
+  else if (!tapped) body = <><div className="sample-band"><I n="eye" s={18} /><span>{tr(lang)('नमूना दुकान · आपकी बही अलग रहती है', 'Sample shop · your book stays separate')}</span><a href="/">{tr(lang)('अपनी बही पर लौटें', 'Back to my book')}</a></div><main className="demo-gate"><button type="button" data-start-demo className="btn btn-primary btn-lg" onClick={() => setTapped(true)}>
+    <I n="play" s={24} /><span><b>डेमो शुरू करें</b><small>Start the demo · sound on</small></span></button></main></>;
+  else if (!ready) body = <div className="main" aria-busy="true" />;
+  else if (!s.onboarded) body = <Onboarding s={s} set={set} />;
+  else body = <Shell s={s} set={set} />;
+  return <div className="nx" lang={lang}><IconSprite /><Toasts lang={lang}>{body}</Toasts></div>;
 }
 
-function Studio({ s, set }: { s:Settings; set:(p:Partial<Settings>)=>void }) {
-  const demoUrl = !previewId && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
-  const orderMic=useRef<{start:()=>void}>(null);
-  const [screen, setScreen] = useState<Screen>(()=>{
-    const view=new URLSearchParams(location.search).get('view');
-    return view==='voice' ? {name:'order',key:0} : {name:view==='calendar'?'calendar':'home'};
-  });
-  const [demoReady, setDemoReady] = useState(!demoUrl && !previewId);
-  // Browsers only let a page speak after a tap, so the demo link waits for one (otherwise Naap's voice is muted).
-  const [demoTapped, setDemoTapped] = useState(!demoUrl);
-  const [previewError,setPreviewError]=useState(false);
-  const lang = s.lang;
+const HOME: Screen = { name: 'today' };
+function initialScreen(): Screen {
+  if (scriptedDemo) return { name: 'fitting', demo: DEMO, key: 1 };
+  return new URLSearchParams(location.search).get('view') === 'voice' ? { name: 'fitting', key: 1 } : HOME;
+}
 
+function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+  const lang = s.lang, t = tr(lang);
+  const wide = useMedia('(min-width: 1200px)');
+  const tablet = useMedia('(min-width: 600px) and (max-width: 1199px)');
+  const orders = useLiveQuery(() => db.orders.toArray(), []);
+  const toast = useToast();
+  const orderMic = useRef<{ start: () => void }>(null);
+  const [screen, setScreen] = useState<Screen>(() => { const sc = initialScreen(); history.replaceState({ naap: sc }, ''); return sc; });
   useEffect(() => {
-    document.documentElement.lang = lang;
-    document.title = lang === 'hi' ? 'नाप · दर्ज़ी की बही' : 'Naap · The tailor’s ledger';
-  }, [lang]);
-
-  useEffect(() => {
-    if (previewId) {
-      populatePreview(s).then(()=>setDemoReady(true)).catch(()=>setPreviewError(true));
-      return;
-    }
-    if (!demoUrl || !demoTapped) return;
-    if (!s.onboarded) set({ onboarded: true, shopName: s.shopName || 'Lakshmi Ladies Tailors' });
-    loadSample().then(() => { setScreen({ name: 'order', demo: DEMO, key: Date.now() }); setDemoReady(true); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demoTapped]);
-
-  if (previewError) return <main className="workspace"><p>{lang==='hi' ? 'नमूना दुकान खुल नहीं पाई।' : 'The sample studio could not be opened.'}</p>
-    <button className="primary" onClick={()=>location.reload()}>{lang==='hi' ? 'फिर कोशिश करें' : 'Try again'}</button></main>;
-  if (demoUrl && !demoTapped) return <main className="grid min-h-dvh place-items-center bg-tape p-6 text-ink">
-    <button type="button" data-start-demo onClick={()=>setDemoTapped(true)} className="grid gap-2 rounded-lg bg-ink px-8 py-6 text-center text-tape shadow-lg">
-      <b className="text-2xl">▶ डेमो शुरू करें</b><span className="text-base">Start the demo · sound on</span>
-    </button></main>;
-  if (!demoReady) return <div className="min-h-dvh bg-tape" />;
-  if (!s.onboarded) return <Onboarding s={s} set={set} />;
-
-  const go = (sc: Screen) => { setScreen(sc); window.scrollTo(0, 0); };
-  const newOrder = (initial?: Draft, demo?: string[]) => go({ name: 'order', initial, demo, key: Date.now() });
+    const on = (e: PopStateEvent) => setScreen((e.state?.naap as Screen | undefined) ?? HOME);
+    addEventListener('popstate', on); return () => removeEventListener('popstate', on);
+  }, []);
+  const go = useCallback((sc: Screen, replace = false) => {
+    // A fitting holds a live draft, so it is never kept in history as something "back" could reopen half-done.
+    if (replace) history.replaceState({ naap: sc }, ''); else history.pushState({ naap: sc }, '');
+    setScreen(sc); scrollTo(0, 0);
+  }, []);
+  const shop: Shop = { shopName: s.shopName || 'Naap', tailorName: s.tailorName, shopPhone: s.shopPhone, shopAddress: s.shopAddress, upiId: s.upiId, brand: s.brand };
+  const fitting = (initial?: Draft, opts: { demo?: string[]; mic?: boolean } = {}) => {
+    if (opts.mic) { flushSync(() => go({ name: 'fitting', initial, key: Date.now() })); orderMic.current?.start(); }
+    else go({ name: 'fitting', initial, demo: opts.demo, key: Date.now() });
+  };
+  const openOrder = (o: Order | number) => go({ name: 'order', id: typeof o === 'number' ? o : o.id! });
   const lookup = async (name: string) => {
     const all = await db.customers.toArray();
     const [best, second] = matchNames(name, all);
     if (best && best.score >= 0.8 && (!second || best.score > second.score)) go({ name: 'customer', id: best.item.id! });
     else go({ name: 'customers', query: name });
   };
+  const switchLang = (l: Lang) => set({ lang: l, speechLang: l === 'hi' ? 'hi-IN' : 'en-IN' });
 
-  let body;
+  const band = sampleShop && <div className="sample-band"><I n="eye" s={18} /><span>{t('नमूना दुकान · आपकी बही अलग रहती है', 'Sample shop · your book stays separate')}</span><a href="/">{t('अपनी बही पर लौटें', 'Back to my book')}</a></div>;
+  if (screen.name === 'fitting') return <>{band}<main className="order-workspace">
+    <OrderScreen micRef={orderMic} micDevice={s.micDevice} onDeviceChange={(micDevice) => set({ micDevice })} preferredEngine={s.voiceEngine ?? 'groq'} onEngineChange={(voiceEngine) => set({ voiceEngine })}
+      onSpeechLang={(speechLang) => set({ speechLang })} key={screen.key} lang={lang} studio={s} speechLang={s.speechLang} initial={screen.initial} demo={screen.demo}
+      onSaved={(o) => { go({ name: 'order', id: o.id! }, true); toast({ text: t(`${o.customerName} का ऑर्डर ${'NP-' + String(o.id).padStart(4, '0')} सेव हो गया`, `Saved ${o.customerName}'s order NP-${String(o.id).padStart(4, '0')}`) }); }}
+      onBack={() => (history.state?.naap?.name === 'fitting' && history.length > 1 ? history.back() : go(HOME, true))} onLookup={lookup} /></main></>;
+  if (screen.name === 'showroom') return <main className="main wide showroom"><div className="pagehead"><div className="titles"><h1>{shop.shopName}</h1><p>{t('डिज़ाइन देखें', 'Designs')}</p></div>
+    <button className="btn btn-secondary" onClick={() => history.back()}>{t('दिखाना बंद करें', 'End view')}</button></div><DesignGallery lang={lang} customerView /></main>;
+
+  if (!orders) return <div className="main" aria-busy="true" />;
+  const day = shopDay(orders);
+  // Weekly nudge, only once there is something worth losing and never in the sample shop.
+  const backupDue = !sampleShop && orders.length >= 3 && (!s.lastBackupAt || Date.now() - s.lastBackupAt > 7 * 864e5);
+  const repeat = (d: Draft) => fitting(d);
+
+  let body: ReactNode;
   switch (screen.name) {
-    case 'showroom':
-      return <main className="workspace showroom"><header className="page-heading catalogue-header"><div><span className="dateline">{t('catalogue',lang)}</span>
-        <h1>{s.shopName || 'Naap'}</h1></div><button className="secondary" onClick={() => go({name:'catalogue'})}>{t('endView',lang)}</button></header>
-        <DesignGallery lang={lang} customerView /></main>;
-    case 'catalogue':
-      body = <Catalogue lang={lang} onShow={() => go({name:'showroom'})} onChoose={(d) => newOrder(addDesign(emptyDraft(),d))} />; break;
-    case 'order':
-      return (
-        <main className="order-workspace"><OrderScreen micRef={orderMic} micDevice={s.micDevice} onDeviceChange={micDevice=>set({micDevice})} preferredEngine={s.voiceEngine??'groq'} onEngineChange={voiceEngine=>set({voiceEngine})} onSpeechLang={speechLang=>set({speechLang})} key={screen.key} lang={lang} studio={s} speechLang={s.speechLang} initial={screen.initial} demo={screen.demo}
-          onSaved={(o) => go({ name: 'saved', order: o })} onBack={() => go({ name: 'home' })} onLookup={lookup} /></main>
-      );
-    case 'saved':
-      return <Saved history={screen.history} onCustomer={() => go({ name: 'customer', id: screen.order.customerId })} order={screen.order} lang={lang} shopName={s.shopName} onHome={() => go({ name: 'home' })} onNew={() => newOrder()} />;
-    case 'customer':
-      body = <CustomerDetail onBill={(order) => go({ name: 'saved', order, history: true })} id={screen.id} lang={lang} onBack={() => go({ name: 'customers' })} onNewWith={(d) => newOrder(d)} />; break;
-    case 'calendar':
-      body = <Calendar lang={lang} onBill={order=>go({name:'saved',order,history:true})} onBack={()=>go({name:'home'})}/>; break;
-    case 'orders':
-      body = <Orders onCalendar={()=>go({name:'calendar'})} lang={lang} onNew={() => newOrder()} onOpenCustomer={(id) => go({ name: 'customer', id })} />; break;
-    case 'customers':
-      body = <Customers lang={lang} speechLang={s.speechLang} initialQuery={screen.query} onOpen={(id) => go({ name: 'customer', id })} />; break;
-    case 'settings':
-      body = <SettingsScreen s={s} set={set} onSample={async () => { await loadSample(); go({ name: 'home' }); }} />; break;
-    default:
-      body = <Home onVoice={()=>{flushSync(()=>newOrder());orderMic.current?.start();}} onCalendar={()=>go({name:'calendar'})} lang={lang}
-        onSampleBill={previewId ? (order)=>go({name:'saved',order,history:true}) : undefined}
-        onSampleFitting={previewId ? (order)=>newOrder({customerId:order.customerId,customerName:order.customerName,phone:order.phone,homeName:order.homeName,
-          address:order.address,items:structuredClone(order.items),active:0,materials:structuredClone(order.materials),price:order.price,advance:order.advance,delivery:order.delivery}) : undefined}
-        onOrders={() => go({ name: 'orders' })} shopName={s.shopName} onNew={() => newOrder()} onDemo={async () => { await loadSample(); newOrder(undefined, DEMO); }} onOpenCustomer={(id) => go({ name: 'customer', id })} />;
+    case 'orders': body = <Orders key={screen.filter ?? 'open'} orders={orders} lang={lang} shop={shop} wide={wide} tablet={tablet} initialFilter={screen.filter} onOpen={openOrder} onCustomer={(id) => go({ name: 'customer', id })} onRepeat={repeat} />; break;
+    case 'order': body = <div className="main"><OrderDetail key={screen.id} id={screen.id} lang={lang} shop={shop} mode="page" onClose={() => history.back()} onCustomer={(id) => go({ name: 'customer', id })} onRepeat={repeat} onDeleted={() => go({ name: 'orders' }, true)} /></div>; break;
+    case 'customers': body = <Customers key={screen.query ?? ''} lang={lang} orders={orders} initialQuery={screen.query} onOpen={(id) => go({ name: 'customer', id })} />; break;
+    case 'customer': body = <CustomerPage key={screen.id} id={screen.id} lang={lang} onBack={() => history.back()} onOrder={openOrder} onNewWith={(d) => fitting(d)} />; break;
+    case 'money': body = <MoneyScreen orders={orders} lang={lang} shop={shop} onOpen={openOrder} />; break;
+    case 'ask': body = <Ask key={screen.q ?? ''} lang={lang} speechLang={s.speechLang} orders={orders} shop={shop} initial={screen.q} onOpen={openOrder} onCustomer={(id) => go({ name: 'customer', id })} onFilter={(f) => go({ name: 'orders', filter: f })} />; break;
+    case 'catalogue': body = <div className="main wide"><Catalogue lang={lang} onShow={() => go({ name: 'showroom' })} onChoose={(d) => fitting(addDesign(emptyDraft(), d))} /></div>; break;
+    case 'settings': body = <SettingsPage s={s} set={set} />; break;
+    case 'preview': body = <Preview lang={lang} />; break;
+    case 'more': body = <More lang={lang} go={go} onLang={switchLang} />; break;
+    default: body = <>{backupDue && <div className="main nudge-wrap"><div className="nudge" role="status"><I n="box" s={20} /><span>{s.lastBackupAt ? t('एक हफ़्ते से बैकअप नहीं बना', 'No backup for a week') : t('अभी तक बैकअप नहीं बना', 'No backup yet')}</span>
+        <button className="btn btn-secondary btn-sm" onClick={() => void snapshot(s).then((d) => saveBackup(d, `naap-backup-${localDay(new Date())}.json`)).then((r) => { if (r !== 'cancelled') set({ lastBackupAt: Date.now() }); })}>{t('अभी बनाओ', 'Back up now')}</button></div></div>}
+      <Today orders={orders} lang={lang} shop={shop} wide={wide} counter={tablet} onOpen={openOrder} onAsk={() => go({ name: 'ask' })} onFilter={(f) => go({ name: 'orders', filter: f })} /></>;
   }
 
-  const tabs = [
-    { k: 'home', label: t('today', lang), icon: 'home' },
-    { k: 'orders', label: t('orders', lang), icon: 'book' },
-    { k: 'customers', label: t('customers', lang), icon: 'user' },
-    { k: 'catalogue', label: t('catalogue',lang), icon:'hanger' },
-    { k: 'settings', label: t('settings', lang), icon: 'sliders' },
-  ] as const;
+  const at = (names: Screen['name'][]) => (names.includes(screen.name) ? 'page' : undefined);
+  const nav: { k: Screen['name']; also?: Screen['name'][]; icon: IconName; hi: string; en: string; ct?: number }[] = [
+    { k: 'today', icon: 'today', hi: 'आज', en: 'Today' },
+    { k: 'orders', also: ['order'], icon: 'orders', hi: 'ऑर्डर', en: 'Orders', ct: day.open.length },
+    { k: 'customers', also: ['customer'], icon: 'person', hi: 'ग्राहक', en: 'Customers' },
+    { k: 'money', icon: 'wallet', hi: 'पैसा', en: 'Money' },
+    { k: 'ask', icon: 'mic', hi: 'Naap से पूछें', en: 'Ask Naap' },
+    { k: 'catalogue', icon: 'hanger', hi: 'कैटलॉग', en: 'Catalogue' },
+  ];
+  const navBtn = (n: typeof nav[number], cls = '') => <button key={n.k} className={cls} aria-current={at([n.k, ...(n.also ?? [])])} onClick={() => go({ name: n.k } as Screen)}>
+    <I n={n.icon} s={20} /><span>{t(n.hi, n.en)}</span>{n.ct !== undefined && <span className="ct">{n.ct}</span>}</button>;
+  const fitBtn = (cls: string) => <button className={'fit ' + cls} onClick={() => fitting(undefined, { mic: true })} aria-label={t('नई फिटिंग, बोलकर', 'New fitting, by voice')}>
+    <span className="fab"><I n="mic" s={wide ? 20 : 28} /></span><span>{t('फिटिंग', 'Fitting')}</span></button>;
+  const langSw = <div className="langsw" role="group" aria-label="भाषा / Language"><button aria-pressed={lang === 'hi'} onClick={() => switchLang('hi')}>हिं</button><button aria-pressed={lang === 'en'} onClick={() => switchLang('en')}>EN</button></div>;
 
-  return <div className="studio-shell">
-    <aside className="studio-rail">
-      <Brand lang={lang} />
-      <nav aria-label={lang === 'hi' ? 'मुख्य मेन्यू' : 'Main navigation'}>{tabs.map((tab) => {
-        const active = screen.name === tab.k || (screen.name === 'customer' && tab.k === 'customers');
-        return <button key={tab.k} aria-current={active ? 'page' : undefined} onClick={() => go({ name: tab.k })}>
-          <Icon name={tab.icon} size={20} /><span>{tab.label}</span></button>;
-      })}</nav>
-      <button className="rail-shop" onClick={() => go({ name:'settings' })} aria-label={t('tailorProfile',lang)}><Icon name="scissors" size={19} /><span>{s.shopName || t('tailorProfile', lang)}</span></button>
-    </aside>
-    <main className="workspace" key={screen.name}>{body}</main>
+  return <>
+    {band}
+    <div className="shell">
+      <aside className="side" aria-label={t('मुख्य मेन्यू', 'Main menu')}>
+        <div className="shop"><span className="mark"><b>न</b></span><span><span className="nm" style={{ display: 'block' }}>{shop.shopName}</span><span className="sub">{s.tailorName || 'Naap'}</span></span></div>
+        <button className="btn btn-primary btn-block" style={{ marginBottom: 12 }} onClick={() => fitting(undefined, { mic: true })}><I n="mic" s={20} />{t('नई फिटिंग', 'New fitting')}</button>
+        <nav>{nav.map((n) => navBtn(n))}</nav>
+        <div className="grp">{t('झलक', 'Preview')} <b>· {t('नमूना', 'Sample')}</b></div>
+        <nav><button aria-current={at(['preview'])} onClick={() => go({ name: 'preview' })}><I n="building" s={20} /><span>{t('बड़ी दुकान / ब्रांच', 'Bigger shops')}</span></button>
+          {!sampleShop && <button onClick={() => location.assign('/?sample')}><I n="store" s={20} /><span>{t('नमूना दुकान', 'Sample shop')}</span></button>}</nav>
+        <div className="foot"><nav><button aria-current={at(['settings'])} onClick={() => go({ name: 'settings' })}><I n="sliders" s={20} /><span>{t('सेटिंग', 'Settings')}</span></button></nav></div>
+      </aside>
+      <header className="topbar">
+        <Omni lang={lang} onSubmit={async (q) => { const hit = matchNames(q, await db.customers.toArray())[0]; if (hit && hit.score >= 0.9 && q.trim().split(/\s+/).length <= 2) go({ name: 'customer', id: hit.item.id! }); else go({ name: 'ask', q }); }} />
+        <span className="sp" />{langSw}
+      </header>
+      <nav className="rail" aria-label={t('मुख्य मेन्यू', 'Main menu')}>
+        <span className="mark"><b>न</b></span>
+        {fitBtn('')}
+        {nav.slice(0, 4).map((n) => navBtn(n))}
+        <button aria-current={at(['more', 'ask', 'catalogue', 'settings', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
+      </nav>
+      <div className="content">{body}</div>
+      <nav className="bnav" aria-label={t('मुख्य मेन्यू', 'Main menu')}>
+        {navBtn(nav[0])}{navBtn(nav[1])}{fitBtn('')}{navBtn(nav[2])}
+        <button aria-current={at(['more', 'money', 'ask', 'catalogue', 'settings', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
+      </nav>
+    </div>
+  </>;
+}
+
+function Omni({ lang, onSubmit }: { lang: Lang; onSubmit: (q: string) => void }) {
+  const t = tr(lang);
+  const [q, setQ] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === '/' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); ref.current?.focus(); } };
+    addEventListener('keydown', on); return () => removeEventListener('keydown', on);
+  }, []);
+  return <form className="omni" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) { onSubmit(q.trim()); setQ(''); } }}>
+    <I n="search" s={18} /><label className="sr" htmlFor="omni">{t('खोजें या पूछें', 'Search or ask')}</label>
+    <input id="omni" ref={ref} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('नाम खोजें या पूछें: "आज किसकी डिलीवरी है?"', 'Find a name or ask: "Who is due today?"')} autoComplete="off" />
+    <kbd className="t-meta">/</kbd></form>;
+}
+
+function More({ lang, go, onLang }: { lang: Lang; go: (s: Screen) => void; onLang: (l: Lang) => void }) {
+  const t = tr(lang);
+  const item = (icon: IconName, hi: string, en: string, subHi: string, subEn: string, on: () => void) => <button className="row" onClick={on}>
+    <span className="glyph"><I n={icon} s={24} /></span><span className="body"><span className="nm">{t(hi, en)}</span><span className="sub">{t(subHi, subEn)}</span></span><I n="chev-r" s={20} /></button>;
+  return <div className="main">
+    <div className="pagehead"><div className="titles"><h1>{t('और', 'More')}</h1></div></div>
+    <div className="rows">
+      {item('wallet', 'पैसा', 'Money', 'किसका कितना बाकी, क्या मिला', 'Who owes what, what came in', () => go({ name: 'money' }))}
+      {item('mic', 'Naap से पूछें', 'Ask Naap', 'बोलकर पूछें, बोलकर बदलें', 'Ask or change things by voice', () => go({ name: 'ask' }))}
+      {item('hanger', 'कैटलॉग', 'Catalogue', 'डिज़ाइन, ग्राहक को दिखाने के लिए', 'Designs to show customers', () => go({ name: 'catalogue' }))}
+      {item('sliders', 'सेटिंग', 'Settings', 'दुकान, UPI, बैकअप, भाषा', 'Shop, UPI, backup, language', () => go({ name: 'settings' }))}
+    </div>
+    <div className="sec-h"><h2>{t('झलक', 'Preview')}</h2><span className="chip chip-sample">{t('नमूना', 'Sample')}</span></div>
+    <div className="rows">
+      {item('building', 'बड़ी दुकान / ब्रांच', 'Bigger shops', 'कारीगर, ब्रांच, यूनिफ़ॉर्म ऑर्डर: एक झलक', 'Cutters, branches, uniform orders: a glimpse', () => go({ name: 'preview' }))}
+      {!sampleShop && item('store', 'नमूना दुकान देखें', 'Open the sample shop', 'आपकी बही अलग रहती है', 'Your book stays separate', () => location.assign('/?sample'))}
+    </div>
+    <div className="sec-h"><h2>{t('भाषा', 'Language')}</h2></div>
+    <div className="langsw" role="group" aria-label="भाषा / Language"><button aria-pressed={lang === 'hi'} onClick={() => onLang('hi')}>हिंदी</button><button aria-pressed={lang === 'en'} onClick={() => onLang('en')}>English</button></div>
   </div>;
 }

@@ -41,8 +41,10 @@ export function spokenNum(v: number, lang: Lang): string {
 
 const HI_MONTHS = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
 const HI_DAYS = ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'];
+const isIsoDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
 export function fmtDate(iso: string | undefined, lang: Lang): string {
-  if (!iso) return '';
+  if (!isIsoDay(iso)) return '';
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
   if (lang === 'hi') return `${HI_DAYS[dt.getDay()]}, ${d} ${HI_MONTHS[m - 1]}`;
@@ -50,7 +52,7 @@ export function fmtDate(iso: string | undefined, lang: Lang): string {
 }
 
 export function daysFromToday(iso: string | undefined, today = new Date()): number | undefined {
-  if (!iso) return undefined;
+  if (!isIsoDay(iso)) return undefined;
   const [y, m, d] = iso.split('-').map(Number);
   const a = new Date(y, m - 1, d).getTime();
   const b = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
@@ -61,7 +63,7 @@ export interface OrderLike extends Charges { customerName?: string; phone?: stri
 
 /** The sentence read back to the tailor before saving. */
 // Garments that take “की” in Hindi (प्रिया जी की कुर्ती); the rest take “का” (प्रिया जी का ब्लाउज़).
-const FEMININE_GARMENTS = new Set(['kurti', 'salwar', 'pant', 'shirt', 'frock']);
+export const FEMININE_GARMENTS = new Set(['kurti', 'salwar', 'pant', 'shirt', 'frock', 'sherwani']);
 
 /** The final read-back before saving, said the way a shop helper would: one breath per garment, commas not stops. */
 export function readback(o: OrderLike, lang: Lang): string {
@@ -94,7 +96,7 @@ export function receiptText(o: OrderLike, shop: string, orderNo: string): string
   const studio = o.studio;
   const L: string[] = [`*${studio?.shopName || shop}*`];
   for (const line of [studio?.tailorName, studio?.shopPhone, studio?.shopAddress]) if (line) L.push(line);
-  L.push(`Order #${orderNo}` + (o.createdAt ? ' · ' + new Date(o.createdAt).toLocaleDateString('en-IN') : ''));
+  L.push(`Order ${orderNo.startsWith('NP-') ? orderNo : '#' + orderNo}` + (o.createdAt ? ' · ' + new Date(o.createdAt).toLocaleDateString('en-IN') : ''));
   if (o.customerName) L.push(`ग्राहक / Customer: ${o.customerName}`);
   if (o.phone) L.push(o.phone);
   if (o.address) L.push(o.address);
@@ -117,6 +119,10 @@ export function receiptText(o: OrderLike, shop: string, orderNo: string): string
   const { total, balance } = billTotals(o);
   if (total !== undefined) L.push(`कुल / Total: ${money(total)}`);
   if (o.advance !== undefined) L.push(`एडवांस / Advance: ₹${o.advance}`);
+  for (const p of o.payments ?? []) {
+    const when = p.at ? ' · ' + new Date(p.at).toLocaleDateString('en-IN') : '';
+    L.push(p.amount < 0 ? `वापस / Refund: ${money(-p.amount)}${when}` : `जमा / Paid: ${money(p.amount)}${when}`);
+  }
   if (balance !== undefined) L.push(`*बाकी / Balance: ${money(balance)}*`);
   if (o.notes) L.push(`नोट: ${o.notes}`);
   L.push('', 'धन्यवाद 🙏');

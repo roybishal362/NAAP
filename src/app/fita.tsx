@@ -1,7 +1,6 @@
 // Fita design-system primitives. Tape yellow ground, ink ticks, red cursor.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
-import type { Status } from '../lib/db.ts';
 
 /** A measurement number the way a tailor writes it: 34 with a stacked ½. */
 export function Num({ v, className = '' }: { v: number; className?: string }) {
@@ -18,43 +17,6 @@ export function Num({ v, className = '' }: { v: number; className?: string }) {
   );
 }
 
-export type MicState = 'idle' | 'listening' | 'hearing' | 'paused' | 'speaking' | 'denied';
-
-/** 76px disc. Listening = ink disc with a ring of 40 tape ticks that pulse while speech is heard. */
-export function MicDisc({ state, onClick, label, size = 76 }: { state: MicState; onClick?: () => void; label: string; size?: number }) {
-  const live = state === 'listening' || state === 'hearing';
-  const ring = live || state === 'speaking';
-  const ticks = useMemo(() => Array.from({ length: 40 }, (_, i) => i), []);
-  const cls = state === 'denied' ? 'bg-sheet text-red shadow-[inset_0_0_0_2.5px_var(--color-red)]'
-    : live ? 'bg-ink text-tape'
-    : state === 'paused' ? 'bg-paper-2 text-ink shadow-[inset_0_0_0_2px_var(--color-ink)]'
-    : 'bg-tape text-ink shadow-mic';
-  return (
-    <button type="button" onClick={onClick} aria-label={label} aria-pressed={live}
-      className={`relative grid place-items-center rounded-full transition-transform duration-150 active:scale-95 ${cls}`}
-      style={{ width: size, height: size }}>
-      {ring && (
-        <span className="pointer-events-none absolute inset-0" aria-hidden="true">
-          {ticks.map((i) => (
-            <i key={i} className="absolute left-1/2 top-1/2 block rounded-[2px]"
-              style={{
-                width: 3, height: 10, margin: '-5px 0 0 -1.5px',
-                background: state === 'speaking' ? 'var(--color-tape-deep)' : 'var(--color-ink)',
-                transform: `rotate(${i * 9}deg) translateY(-${size / 2 + 11}px) scaleY(${state === 'hearing' ? 0.5 + ((i * 37) % 10) / 20 : 0.45})`,
-                transition: 'transform 120ms ease-out',
-                animation: state === 'hearing' || state === 'speaking' ? `micTick 0.9s ease-in-out ${(i % 8) * 0.07}s infinite alternate` : undefined,
-                ['--r' as string]: `${i * 9}deg`,
-                ['--ty' as string]: `-${size / 2 + 11}px`,
-              }} />
-          ))}
-        </span>
-      )}
-      <Icon name={state === 'denied' ? 'micoff' : state === 'paused' ? 'pause' : 'mic'} size={size * 0.45} strokeWidth={2.2} />
-    </button>
-  );
-}
-
-/** A strip of tape whose ticks move while speech is heard. Numerals count seconds. */
 export function TapeWave({ active, seconds = 0, ghost = false }: { active: boolean; seconds?: number; ghost?: boolean }) {
   const bars = useMemo(() => Array.from({ length: 56 }, (_, i) => ({
     major: i % 8 === 0, h: i % 8 === 0 ? 30 : i % 4 === 0 ? 20 : 12, lo: 0.35 + ((i * 53) % 10) / 25, d: 0.5 + ((i * 29) % 10) / 14, dl: ((i * 17) % 10) / 20,
@@ -73,45 +35,6 @@ export function TapeWave({ active, seconds = 0, ghost = false }: { active: boole
 }
 
 /** Mini tape under a just-landed value: scrolls so the red cursor sits on the number. */
-export function MiniTape({ value }: { value: number }) {
-  const start = Math.floor(value) - 3;
-  return (
-    <span className="absolute inset-x-0 bottom-0 block h-5 overflow-hidden border-t border-ink/20" aria-hidden="true">
-      <span className="absolute inset-y-0 left-0 flex animate-[scrub_640ms_var(--ease-out)_both]" style={{ width: '200%' }}>
-        {Array.from({ length: 8 }, (_, k) => (
-          <span key={k} className="relative h-full flex-1 border-l-[1.5px] border-ink">
-            {[1, 2, 3].map((q) => <span key={q} className="absolute top-0 h-1.5 border-l border-ink" style={{ left: `${q * 25}%` }} />)}
-            <span className="num-tape absolute bottom-0.5 left-1 text-[10px] font-bold">{start + k}</span>
-          </span>
-        ))}
-      </span>
-      <span className="absolute top-0 h-full w-[2px] bg-red" style={{ left: '43%' }} />
-    </span>
-  );
-}
-
-const STATUS_ICON: Record<Status, IconName> = { new: 'sparkle', cutting: 'scissors', stitching: 'needle', ready: 'check', delivered: 'check' };
-const STATUS_CLS: Record<Status, string> = {
-  new: 'bg-paper-2 text-ink', cutting: 'bg-cutting-bg text-cutting', stitching: 'bg-stitching-bg text-stitching',
-  ready: 'bg-ready-bg text-ready', delivered: 'bg-transparent text-ink-3 pl-0',
-};
-export function StatusChip({ status, label, onClick }: { status: Status; label: string; onClick?: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-sm pl-2 pr-2.5 text-[15px] font-semibold leading-none ${STATUS_CLS[status]}`}>
-      <Icon name={STATUS_ICON[status]} size={15} strokeWidth={2.4} />{label}
-    </button>
-  );
-}
-
-/** Numbered slip pinned on the cloth: the order number. */
-export function SlipTag({ n }: { n: number | string }) {
-  return (
-    <span className="relative grid h-10 w-[52px] flex-none place-items-center rounded-[6px] bg-paper-2 num-tape text-lg font-bold">
-      <span className="absolute left-[5px] top-1/2 -mt-[3px] h-1.5 w-1.5 rounded-full bg-paper" />{n}
-    </span>
-  );
-}
-
 export function IconButton({ icon, onClick, label, tone = 'plain', size = 56 }: { icon: IconName; onClick?: () => void; label: string; tone?: 'plain' | 'raised' | 'solid' | 'outline' | 'tape'; size?: number }) {
   const t = { plain: '', raised: 'bg-ink-line text-sheet', solid: 'bg-ink text-tape', outline: 'shadow-[inset_0_0_0_2px_var(--color-ink)]', tape: 'bg-tape text-ink' }[tone];
   return (

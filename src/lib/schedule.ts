@@ -23,7 +23,7 @@ export function reminderFile(o: Order, lang: Lang) {
   if (!o.delivery || o.status === 'delivered') return;
   const escape = (v:string) => v.replaceAll('\\','\\\\').replace(/[\r\n]+/g,'\\n').replaceAll(',','\\,').replaceAll(';','\\;');
   const next = new Date(o.delivery+'T12:00:00'); next.setDate(next.getDate()+1);
-  const summary = escape((lang==='hi' ? 'डिलीवरी · ' : 'Delivery · ')+o.customerName+' #'+o.id);
+  const summary = escape((lang==='hi' ? 'डिलीवरी · ' : 'Delivery · ')+o.customerName+' · NP-'+String(o.id).padStart(4,'0'));
   const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Naap//Studio calendar//EN','BEGIN:VEVENT',
     'UID:order-'+o.id+'-'+o.createdAt+'@naap.local','DTSTAMP:'+stamp,

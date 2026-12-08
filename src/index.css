@@ -2,32 +2,31 @@
 @import "@fontsource-variable/archivo/wdth.css";
 @import "tailwindcss";
 @import "./studio.css";
-@import "./appearance.css";
 
-/* Naap · design system "Fita" (फ़ीता, the measuring tape).
+/* Fitting screen tokens, aligned with src/ui/naap.css (Ink & Tape). Was: design system "Fita" (फ़ीता, the measuring tape).
    Tape yellow is the ground, black ticks are the rhythm, the red mark is the cursor.
    Listening turns the screen ink-black; confirming turns it tape-yellow — readable from arm's length. */
 @theme {
-  --color-tape: #e7c98d;
-  --color-tape-deep: #cfad6e;
-  --color-tape-soft: #f1e5cd;
-  --color-ink: #203e35;
-  --color-ink-2: #4A4339;
-  --color-ink-3: #6B6357;
-  --color-ink-line: #335348;
-  --color-ink-soft: #c0c9be;
-  --color-paper: #f5f3ed;
-  --color-paper-2: #EAE3D5;
-  --color-sheet: #fffdf7;
-  --color-rule: #DDD4C3;
-  --color-red: #C8231A;
-  --color-ready: #14632D;
-  --color-ready-bg: #DCEFD9;
-  --color-cutting: #1D4F91;
-  --color-cutting-bg: #DDE7F4;
-  --color-stitching: #8A3B07;
-  --color-stitching-bg: #F8E1CC;
-  --color-whatsapp: #25D366;
+  --color-tape: #F2C230;
+  --color-tape-deep: #E2B323;
+  --color-tape-soft: #FBEFC4;
+  --color-ink: #1A1917;
+  --color-ink-2: #45413A;
+  --color-ink-3: #6A655B;
+  --color-ink-line: #3A3833;
+  --color-ink-soft: #CFC8BB;
+  --color-paper: #F6F4EF;
+  --color-paper-2: #EFEBE3;
+  --color-sheet: #FFFFFF;
+  --color-rule: #E2DDD3;
+  --color-red: #B3261E;
+  --color-ready: #116B34;
+  --color-ready-bg: #E3F2E7;
+  --color-cutting: #2B4FB8;
+  --color-cutting-bg: #EEF2FC;
+  --color-stitching: #8A4500;
+  --color-stitching-bg: #FCEFD8;
+  --color-whatsapp: #128C3E;
 
   --font-hi: "Anek Devanagari Variable", "Noto Sans Devanagari", "Nirmala UI", Mangal, system-ui, sans-serif;
   --font-en: "Archivo Variable", Roboto, "Segoe UI", system-ui, "Noto Sans Devanagari", sans-serif;
@@ -108,3 +107,10 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Crash recovery screen (Recovery.tsx): plain, readable, no dependency on the theme that may have failed. */
+.recovery { max-width: 34rem; margin: 12vh auto; padding: 0 1.25rem; font-family: system-ui, sans-serif; color: #2b1d22; }
+.recovery h1 { font-size: 1.6rem; margin: 0 0 .75rem; }
+.recovery p { line-height: 1.55; margin: 0 0 .75rem; }
+.recovery-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
+.recovery-actions button { min-height: 48px; padding: 0 1.1rem; border-radius: 12px; font-size: 1rem; }

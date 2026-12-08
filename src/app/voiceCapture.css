@@ -21,12 +21,12 @@
 .fitting-voice-settings summary,.measure-missing summary { cursor:pointer; padding-block:8px; }
 .fitting-voice-settings > div,.fitting-voice-settings > label { margin-inline:0; }
 .measure-board {
-  margin:14px 12px 4px; padding:14px; border:1px solid var(--color-rule); border-radius:10px;
-  color:var(--color-ink); background:var(--color-paper);
+  margin:14px 12px 4px; padding:14px; border:1px solid var(--color-rule); border-radius:12px;
+  color:var(--color-ink); background:var(--color-sheet);
 }
 .measure-board header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .measure-board header > div { min-width:0; }
-.measure-board h2 { font:600 clamp(22px,3vw,28px)/1.16 var(--display,serif); overflow-wrap:anywhere; }
+.measure-board h2 { font-size:20px; line-height:1.3; font-weight:650; overflow-wrap:anywhere; }
 .measure-board header p,.measure-feedback,.measure-missing summary,.measure-requests h3 {
   font-size:13px; color:var(--color-ink-3); line-height:1.4;
 }
@@ -35,23 +35,29 @@
   border:1px solid var(--color-rule); border-radius:6px; background:var(--color-sheet); color:var(--color-ink);
 }
 .measure-add { display:inline-flex; flex:none; align-items:center; gap:4px; min-height:38px; padding:4px 8px; font-size:13px; font-weight:600; }
-.measure-grid,.measure-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.measure-grid,.measure-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.measure-picker { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .measure-last { margin-top:8px; font-size:14px; line-height:1.4; }
 .measure-grid { margin-top:12px; }
+/* Slip cells (Ink & Tape): label top-left, value bottom-right, big enough to read at arm's length. */
 .measure-cell {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px;
-  min-height:48px; padding:6px 9px; text-align:start; background:var(--color-sheet);
-  border:1px solid var(--color-rule); border-radius:6px;
+  position:relative; display:flex; flex-direction:column; justify-content:space-between; gap:2px;
+  min-height:64px; padding:6px 9px 5px; text-align:start; background:var(--color-sheet);
+  border:1px solid #8E887C; border-radius:4px;
 }
-.measure-label { font-size:14px; line-height:1.15; overflow-wrap:anywhere; }
-.measure-cell strong { font:650 22px/1.1 var(--font-num); font-variant-numeric:tabular-nums; }
+.measure-label { font-size:14px; line-height:1.2; font-weight:560; color:var(--color-ink-2); overflow-wrap:anywhere; }
+.measure-cell strong { align-self:flex-end; font:640 26px/1.1 var(--font-num); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.measure-cell[data-state=empty] { border-style:dashed; background:transparent; }
 .measure-cell[data-state=empty] strong { color:var(--color-ink-3); font-weight:400; }
-.measure-cell[data-state=pending] { border-style:dashed; border-color:var(--color-ink-3); }
-.measure-cell[data-latest=true] { border-color:var(--color-ink); }
-.measure-cell[data-flagged=true] { border-color:var(--color-red); }
-/* Heard but not yet approved: a dashed edge until the tailor says “हाँ” or moves on. */
-.measure-cell[data-unchecked=true] { border-style:dashed; }
-.measure-cell small { grid-column:1 / -1; font-size:12px; line-height:1.3; color:var(--color-ink-3); }
+/* Chalk = still a question: Naap Check is checking it, it was heard but not approved, or it was carried over from the last fit. */
+.measure-cell[data-state=pending],.measure-cell[data-unchecked=true],.measure-cell[data-carried=true] { border:1.5px dashed #6F8BDB; background:#EEF2FC; }
+.measure-cell[data-state=pending] strong,.measure-cell[data-unchecked=true] strong,.measure-cell[data-carried=true] strong { color:#2B4FB8; }
+.measure-cell[data-latest=true] { background:var(--color-tape-soft); border-color:var(--color-ink); box-shadow:inset 0 0 0 1px var(--color-ink); }
+.measure-cell[data-flagged=true] { border:1.5px solid var(--color-red); background:#FCEBE9; }
+.measure-cell small { font-size:12px; line-height:1.25; color:var(--color-ink-3); }
+.measure-cell[data-carried=true] small, .measure-cell[data-state=pending] small { color:#2B4FB8; }
+.measure-carry { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding:8px 10px; border-radius:8px; background:#EEF2FC; color:#2B4FB8; font-size:14px; font-weight:600; }
+.measure-carry button { margin-left:auto; min-height:40px; padding:0 12px; border-radius:8px; background:var(--color-ink); color:#fff; font-weight:650; }
 .measure-feedback,.measure-requests,.measure-missing,.measure-prompt { margin-top:9px; }
 .measure-feedback:empty { display:none; }
 .measure-prompt { width:100%; padding:8px; border:1px solid var(--color-ink); border-radius:6px; font-weight:600; text-align:start; background:var(--color-tape-soft); }
@@ -67,7 +73,7 @@
 .measure-board button:focus-visible,.measure-board summary:focus-visible,.fitting-voice-settings summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 @media (max-width:360px) {
   .measure-board { margin-inline:8px; padding:10px; }
-  .measure-cell { gap:0 3px; padding-inline:6px; }
+  .measure-cell { padding-inline:6px; } .measure-cell strong { font-size:23px; }
 }
 
 
@@ -77,3 +83,11 @@
 .garment-picker button { flex:none; min-height:44px; padding:0 16px; border-radius:999px; font-weight:700; font-size:16px;
   color:var(--color-sheet); box-shadow:inset 0 0 0 1.5px color-mix(in oklab, var(--color-sheet) 45%, transparent); }
 .garment-picker button[aria-pressed=true] { background:var(--color-tape); color:var(--color-ink); box-shadow:none; }
+
+/* Laptop fitting: use the whole width (no dark gutters) and let the paper column run the full height. */
+@media (min-width: 1020px) {
+  .nx main.order-workspace:has(.capture-layout) { max-width: none; margin: 0; }
+  .nx .capture-layout { align-items: stretch; min-height: 100dvh; }
+  .nx .capture-layout .capture-head { align-self: start; }
+  .nx .capture-layout .order-dock { right: 0; width: calc(100% * .60465); }
+}

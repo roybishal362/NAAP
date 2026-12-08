@@ -148,3 +148,46 @@ describe('control intents', () => {
     assert.deepEqual(r.removals, ['sleeve_round']);
   });
 });
+
+describe('numbers 61–99', () => {
+  it('reads every Hindi number word from 61 to 99, and keeps 50 and 85 apart', () => {
+    const said: [string, number][] = [['इकसठ', 61], ['चौंसठ', 64], ['उनहत्तर', 69], ['बहत्तर', 72], ['उन्यासी', 79], ['छियासी', 86], ['पचासी', 85], ['पचास', 50], ['चौरानवे', 94], ['निन्यानवे', 99]];
+    for (const [w, n] of said) assert.equal(parse('छाती ' + w).items[0].measurements.chest, n, w);
+  });
+});
+
+describe('fractions said other ways (stress set, 8 Dec)', () => {
+  it('“14 and three quarters” is 14.75', () => assert.equal(m('shoulder 14 and three quarters').shoulder, 14.75));
+  it('“14 and a quarter” is still 14.25', () => assert.equal(m('shoulder 14 and a quarter').shoulder, 14.25));
+  it('“चौंतीस साढ़े” (fraction after the number) is 34.5', () => assert.equal(m('छाती चौंतीस साढ़े').chest, 34.5));
+  it('“सवा सौ” is 125 and “पौने दो सौ” is 175', () => {
+    assert.equal(P('सिलाई सवा सौ').price, 125);
+    assert.equal(P('सिलाई पौने दो सौ').price, 175);
+    assert.equal(P('सिलाई डेढ़ सौ').price, 150);
+  });
+});
+
+describe('dates with a month name', () => {
+  it('“15 दिसंबर को डिलीवरी” is 15 Dec this year', () => assert.equal(P('15 दिसंबर को डिलीवरी').delivery, '2026-12-15'));
+  it('a month already past is next year', () => assert.equal(P('डिलीवरी 10 नवंबर').delivery, '2027-11-10'));
+  it('“delivery 5 january” works in English', () => assert.equal(P('delivery 5 january').delivery, '2027-01-05'));
+  it('“31 फरवरी” is not a date', () => assert.equal(P('डिलीवरी 31 फरवरी').delivery, undefined));
+});
+
+describe('menswear pack', () => {
+  it('new fields and garments, without stealing old words', () => {
+    const r = parse('coat chest 40 pet 38 peeth 17 sleeve 25');
+    assert.equal(r.items[0].garment, 'coat');
+    assert.deepEqual(r.items[0].measurements, { chest: 40, stomach: 38, back_width: 17, sleeve_length: 25 });
+    assert.deepEqual(parse('पैंट कमर 34 अंदर की लंबाई 30 राइज 11').items[0].measurements, { waist: 34, inseam: 30, rise: 11 });
+    assert.deepEqual(parse('shirt cuff 9 collar 15').items[0].measurements, { cuff: 9, collar: 15 });
+    assert.equal(parse('बंद गला छाती 40').items[0].garment, 'bandhgala', 'बंद गला is the garment, not the neck');
+    assert.equal(parse('बंद गला छाती 40').items[0].measurements.neck, undefined);
+    assert.equal(parse('वेस्ट कोट छाती 38').items[0].garment, 'waistcoat');
+    assert.equal(parse('वेस्ट कोट छाती 38').items[0].measurements.waist, undefined);
+    assert.equal(parse('पेटीकोट कमर 30').items[0].garment, 'petticoat', 'पेटीकोट is not पेट');
+    assert.equal(parse('पेटीकोट कमर 30').items[0].measurements.stomach, undefined);
+    assert.equal(parse('pyjama mohri 14').items[0].garment, 'pyjama');
+    assert.deepEqual(parse('लंबाई 40').items[0].measurements, { length: 40 }, 'plain length is still length');
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtNum, spokenNum, readback, receiptText } from './format.ts';
+import { daysFromToday, fmtDate, fmtNum, spokenNum, readback, receiptText } from './format.ts';
 import { matchNames, toLatin } from './translit.ts';
 
 describe('format', () => {
@@ -29,6 +29,10 @@ describe('format', () => {
     const t = receiptText(o, 'Roy Tailors', '17');
     assert.ok(t.includes('छाती (Chest): 34½"'));
     assert.ok(t.includes('बाकी / Balance: ₹600'));
+    const paid = receiptText({ ...o, payments: [{ amount: 400, at: Date.UTC(2026, 11, 3, 6) }, { amount: -50 }] }, 'Roy Tailors', '17');
+    assert.ok(paid.includes('जमा / Paid: ₹400 · 3/12/2026'), paid);
+    assert.ok(paid.includes('वापस / Refund: ₹50'));
+    assert.ok(paid.includes('बाकी / Balance: ₹250'));
   });
 });
 
@@ -39,5 +43,13 @@ describe('names', () => {
     assert.equal(matchNames('प्रिया', list)[0].item.name, 'Priya');
     assert.equal(matchNames('सुनीता', list)[0].item.name, 'Sunita Devi');
     assert.equal(matchNames('puja', list)[0].item.name, 'Pooja');
+  });
+});
+
+describe('dates from untrusted records', () => {
+  it('a wrong-typed delivery date never throws', () => {
+    assert.equal(daysFromToday(20261213 as unknown as string), undefined);
+    assert.equal(fmtDate({} as unknown as string, 'hi'), '');
+    assert.equal(daysFromToday('2026-12-10', new Date(2026, 11, 8)), 2);
   });
 });

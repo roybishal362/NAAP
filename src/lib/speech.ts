@@ -47,14 +47,16 @@ export class VoiceSession {
     rec.onspeechstart = () => { if (current()) this.h.onState('hearing'); };
     rec.onspeechend = () => { if (current() && !this.paused) this.h.onState('listening'); };
     rec.onresult = (e: any) => {
-      if (!current() || (this.paused && !this.drained)) return;
+      if (!current()) return;
+      // A final result that lands after pause() is still her words from before Naap spoke (capture had stopped):
+      // keep it. Only the live interim text is hidden while paused.
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) { const t = r[0].transcript.trim(); if (t) this.h.onFinal(t); }
         else interim += r[0].transcript;
       }
-      this.h.onInterim(interim.trim());
+      if (!this.paused) this.h.onInterim(interim.trim());
     };
     rec.onerror = (e: any) => {
       if (!current()) return;

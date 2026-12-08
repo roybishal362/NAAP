@@ -1,13 +1,15 @@
 import './voiceCapture.css';
 import { MeasurementBoard } from './MeasurementBoard.tsx';
 import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type Measurements } from '../lib/parse.ts';
+import { type Measurements, type ParseResult } from '../lib/parse.ts';
+import { withLog } from '../lib/history.ts';
 import { emptyDraft, hasContent, type Draft } from '../lib/draft.ts';
+import { dropUnsaved, keepUnsaved, readUnsaved } from '../lib/unsaved.ts';
 import { fmtDate, fmtNum, fieldLabel, garmentLabel, readback, type Lang } from '../lib/format.ts';
 import { localDay } from '../lib/schedule.ts';
 import { FittingVoice, fittingSupported, warmFittingVoice, voiceOptions, offlineOptions, type VoiceEngine, type EngineStatus } from '../lib/fittingVoice.ts';
 import { fittingPhrase } from '../lib/dictation.ts';
-import { Conversation, type Heard } from '../lib/conversation.ts';
+import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
 import { prepareSpeech, speak, stopSpeaking, type ListenState } from '../lib/speech.ts';
 import { db, findContact, latestMeasurements, saveDraft, type Order } from '../lib/db.ts';
 import { issuePrompt, issueTag, type CheckIssue } from '../lib/check.ts';
@@ -24,7 +26,9 @@ import { Icon } from './icons.tsx';
 import { Bi, IconButton, Num, TapeWave, fmtTimer, useSeconds } from './fita.tsx';
 import { EditSheet, Sheet } from './ui.tsx';
 
-const PICK = ['blouse', 'kurti', 'kurta', 'salwar', 'pant', 'lehenga', 'petticoat', 'churidar', 'palazzo', 'frock', 'gown', 'shirt'];
+// Engine choice is a developer setting; tailors never see it. Open with ?debug to show it.
+const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
+const PICK = ['blouse', 'kurti', 'kurta', 'salwar', 'shirt', 'pant', 'lehenga', 'pyjama', 'petticoat', 'churidar', 'palazzo', 'frock', 'gown', 'coat', 'waistcoat', 'safari', 'bandhgala', 'sherwani'];
 
 type Meta = 'customerName' | 'phone' | 'price' | 'advance' | 'notes' | 'delivery';
 type EditTarget = { kind: 'm'; item: number; key: FieldKey; suggested?:number } | { kind: 'meta'; key: Meta } | null;
@@ -50,13 +54,21 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
   const voiceLang: Lang = speechLang.startsWith('hi') ? 'hi' : 'en';
   const [openedOn] = useState(()=>localDay(new Date()));
   const [draft, setDraft] = useState<Draft>(()=>({orderedOn:openedOn,...(initial ?? emptyDraft())}));
+  // A slip left unsaved last time (✕, back, reload, a call) is offered back, never silently lost.
+  const [unsaved, setUnsaved] = useState<Draft | undefined>(() => initial || demo ? undefined : readUnsaved());
+  useEffect(() => { if (!demo) keepUnsaved(draft); }, [draft, demo]);
   const [phase, setPhase] = useState<'listening' | 'review'>('listening');
+  const [askingName, setAskingName] = useState(false);
+  // A question heard during the fitting (“would full sleeves cost more?”): shown, never applied without a tap.
+  const [proposal, setProposal] = useState<{ text: string; result: ParseResult; change?: { item: number; key: FieldKey; from: number; to: number } }>();
   const [ls, setLs] = useState<ListenState>(fittingSupported() ? 'idle' : 'unsupported');
   const listening = ls === 'listening' || ls === 'hearing' || ls === 'processing';
   const [speaking, setSpeaking] = useState(false);
   const [interim, setInterim] = useState('');
   const [heard, setHeard] = useState<string[]>([]);
   const [providers,setProviders]=useState(offlineOptions);
+  // Asked once per screen. The mic opens at the tap and learns the engine from this when the answer arrives.
+  const [providersAsked] = useState(() => voiceOptions());
   const [engineStatus,setEngineStatus]=useState<EngineStatus>(preferredEngine);
   const [noWords,setNoWords]=useState(false);
   const [heardValue,setHeardValue]=useState<number>();
@@ -71,6 +83,10 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     return ()=>{current=false;media.removeEventListener?.('devicechange',refresh);};
   },[listening]);
   const [landed, setLanded] = useState<string | null>(null); // "idx.key"
+  // Values carried over from the last fit stay in chalk until she re-takes them (by voice or tap) or confirms them all.
+  const [retaken, setRetaken] = useState<Set<string>>(() => new Set());
+  const [carriedOk, setCarriedOk] = useState(false);
+  useEffect(() => { if (landed) setRetaken((r) => (r.has(landed) ? r : new Set(r).add(landed))); }, [landed]);
   const [issue, setIssue] = useState<CheckIssue | null>(null);
   const [edit, setEdit] = useState<EditTarget>(null);
   const [panel, setPanel] = useState<'contact' | 'work' | 'catalogue' | null>(initial?.items.some((it) => it.catalogueTitle) ? 'work' : null);
@@ -125,6 +141,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     issueRef.current = c.issue; setIssue(c.issue);
     setAsked(c.asked ? [...c.asked] : null);
     setUnchecked(c.unchecked(draftRef.current));
+    setAskingName(c.nameOpen);
   }, []);
 
   const say = useCallback(async (text: string) => {
@@ -133,7 +150,10 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     const wasActive = s?.isActive;
     if (wasActive) s!.pause();
     setSpeaking(true);
+    conv.current.lastSaid = text;
     await speak(text, voiceLang);
+    // Let the room's echo of Naap's voice die away before the mic listens again.
+    await new Promise((r) => setTimeout(r, 350));
     if (!live.current || epoch !== speechEpoch.current) return;
     setSpeaking(false);
     if (live.current && wasActive && session.current === s && !savedRef.current) s!.resume();
@@ -146,8 +166,11 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     session.current?.stop();
     try {
       const o = await saveDraft(draftRef.current, lang === 'hi' ? 'ग्राहक' : 'Customer', studio);
+      // Ask the browser to keep the shop's data even when the phone runs low on space.
+      void navigator.storage?.persist?.().catch(() => false);
       earcon.saved();
       void speak(t('saved', voiceLang), voiceLang);
+      dropUnsaved();
       onSaved(o);
     } catch {
       savedRef.current = false;
@@ -180,10 +203,11 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     const c = conv.current;
     c.prev = prevRef.current;
     const step = c.hear(text, draftRef.current, phaseRef.current);
+    if (step.proposal) { setProposal(step.proposal); return; }
     if (step.mentioned) setHeardValue(step.heardValue);
     setAwaitingField(step.awaitingField);
     setRepeat(step.repeat);
-    if (step.draft !== draftRef.current) { draftRef.current = step.draft; setDraft(step.draft); }
+    if (step.draft !== draftRef.current) { const nd = withLog(draftRef.current, step.draft, 'voice', text); draftRef.current = nd; setDraft(nd); }
     if (step.landed) setLanded(step.landed);
     if (step.confirmed?.length) earcon.tick();
     sync();
@@ -196,6 +220,11 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     if (step.action === 'review') void review();
     if (step.action === 'lookup' && !hasContent(draftRef.current) && step.lookupName) { session.current?.stop(); onLookup(step.lookupName); }
   }, [doSave, onLookup, review, say, sync]);
+
+  // The cloud recognizer gave up and the phone's own took over: the phrase in flight was lost, so say so once.
+  useEffect(() => {
+    if (engineStatus === 'cloud-busy') void say(voiceLang === 'hi' ? 'आख़िरी नाप दोबारा बोलिए' : 'Please say the last measurement again');
+  }, [engineStatus, say, voiceLang]);
 
   // Naap speaks only when the tailor pauses: a read-back of what it heard, or a Naap Check question.
   useEffect(() => {
@@ -223,7 +252,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     session.current = new FittingVoice(speechLang, { onInterim: setInterim, onFinal: onRecognized, onState: (s) => {
       setLs(s);
       if (s === 'denied' || s === 'error') setTyping(true);
-    } }, providers.groq ? preferredEngine : 'local', setEngineStatus, micDevice, level=>{ if(meter.current) meter.current.value=level; });
+    } }, providersAsked.then(p => p.groq ? preferredEngine : 'local'), setEngineStatus, micDevice, level=>{ if(meter.current) meter.current.value=level; });
     void session.current.start();
   };
 
@@ -234,12 +263,12 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
   },[handleText]);
   useImperativeHandle(micRef,()=>({start:()=>{if (!session.current?.isActive) void toggleMic();}}));
   useEffect(() => { session.current?.setHandlers({ onFinal:onRecognized }); }, [onRecognized]);
-  useEffect(()=>{ let mounted=true; void voiceOptions().then(p=>{if(mounted)setProviders(p);}); return ()=>{mounted=false;}; },[]);
+  useEffect(()=>{ let mounted=true; void providersAsked.then(p=>{if(mounted)setProviders(p);}); return ()=>{mounted=false;}; },[]);
 
   useEffect(() => {
     live.current = true;
     if (!demo) void warmFittingVoice();
-    prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
+    prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), NAME_QUESTION[voiceLang], voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
     return () => { live.current = false; session.current?.stop(); session.current = null; stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -303,16 +332,24 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     const nd: Draft = structuredClone(draftRef.current);
     if (edit.kind === 'm') {
       const n = parseFloat(v);
+      // A typed value is her own check, so it counts as approved. “8229” is a slip of the finger, not a size.
+      if (Number.isFinite(n) && (n <= 0 || n >= 100)) { setEdit(null); return; }
       if (Number.isFinite(n)) {
         nd.items[edit.item].measurements[edit.key] = n;
         setLanded(edit.item+'.'+edit.key);
         conv.current.context={item:edit.item,field:edit.key,awaiting:false};
+        conv.current.approved.add(`${edit.item}.${edit.key}=${n}`);
       } else delete nd.items[edit.item].measurements[edit.key];
+      const open = conv.current.issue;
+      if (open && open.item === edit.item && open.key === edit.key) conv.current.issue = null;
+      conv.current.pending = conv.current.pending.filter(p => !(p.item === edit.item && p.key === edit.key));
       setHeardValue(undefined); setAwaitingField(undefined); setRepeat(false); setNoWords(false);
     } else if (edit.key === 'price' || edit.key === 'advance') {
       const n = Number(v); nd[edit.key] = v.trim() && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined;
     } else nd[edit.key] = v.trim() || undefined;
-    draftRef.current=nd; setDraft(nd); setEdit(null);
+    const logged = withLog(draftRef.current, nd, 'tap'); draftRef.current=logged; setDraft(logged); setEdit(null); sync();
+    // A name typed in answer to “किसका ऑर्डर है?” moves straight on to the read-back.
+    if (edit.kind === 'meta' && edit.key === 'customerName' && nd.customerName && conv.current.nameOpen) { conv.current.closeName(); sync(); void review(); }
   };
 
   /* ------------------------------ READ-BACK ------------------------------ */
@@ -338,7 +375,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
           style={{ WebkitMask: 'radial-gradient(circle 5px at 50% 0,#0000 98%,#000) 0 0/16px 100% repeat-x', mask: 'radial-gradient(circle 5px at 50% 0,#0000 98%,#000) 0 0/16px 100% repeat-x' }}>
           <div className="flex items-baseline justify-between border-b-[1.5px] border-ink pb-2.5">
             <b className="text-[17px] font-bold">{lang === 'hi' ? 'पर्ची' : 'Slip'}</b>
-            <span className="num-tape text-[15px] font-bold">#{slipNo} · {fmtDate(draft.orderedOn || openedOn,lang)}</span>
+            <span className="num-tape text-[15px] font-bold">{'NP-' + String(slipNo).padStart(4, '0')} · {fmtDate(draft.orderedOn || openedOn,lang)}</span>
           </div>
           {allMs.map((it, gi) => (
             <div key={gi}>
@@ -400,7 +437,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <IconButton icon="x" label={t('back', lang)} tone="raised" onClick={() => { session.current?.stop(); onBack(); }} />
         <div className="min-w-0 flex-1">
           <b className="block text-[19px] font-bold leading-tight">{t('newOrder', lang)}</b>
-          <span className="en block text-en-sub text-ink-soft">{lang === 'hi' ? 'पर्ची' : 'Slip'} #{slipNo}</span>
+          <span className="en block text-en-sub text-ink-soft">{lang === 'hi' ? 'पर्ची' : 'Slip'} {'NP-' + String(slipNo).padStart(4, '0')}</span>
         </div>
         <IconButton icon="keyboard" label={t('typeInstead', lang)} tone="raised" onClick={() => setTyping((x) => !x)} />
       </div>
@@ -410,9 +447,14 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <b className="text-xl font-bold leading-snug text-tape">
           {ls === 'starting' ? (lang === 'hi' ? 'माइक तैयार हो रहा है…' : 'Preparing microphone…') : settling ? (lang === 'hi' ? 'आखिरी नाप लिख रहे हैं…' : 'Finishing the last phrase…') : ls === 'processing' ? (lang === 'hi' ? 'सुन रहे हैं · नाप लिखा जा रहा है' : 'Listening · transcribing') : ls === 'denied' ? t('micDenied', lang) : ls === 'error' ? (lang === 'hi' ? 'आखिरी बात लिख नहीं पाए। फिर बोलें या नीचे लिखें।' : 'The last phrase could not be transcribed. Repeat it or type it below.') : ls === 'unsupported' ? t('noSpeech', lang) : speaking ? (lang === 'hi' ? 'बोल रहा हूँ' : 'Speaking') : listening ? t('listening', lang) : t('tapToSpeak', lang)}
         </b>
-        {listening && lang === 'hi' && <span className="en text-en-sub text-ink-soft">Listening</span>}
+        {listening && !speaking && lang === 'hi' && <span className="en text-en-sub text-ink-soft">Listening</span>}
         <span className="num ml-auto text-base font-semibold text-ink-soft">{fmtTimer(secs)}</span>
       </div>
+      {unsaved && !hasContent(draft) && <div role="status" className="mx-5 mt-2 flex flex-wrap items-center gap-2 rounded-sm bg-tape/20 px-3 py-2 text-[16px]">
+        <span className="min-w-0 flex-1 font-semibold">{lang === 'hi' ? 'अधूरा ऑर्डर बचा है' : 'An unsaved order is waiting'}{unsaved.customerName ? ` · ${unsaved.customerName}` : ''}{unsaved.items[0]?.garment ? ` · ${garmentLabel(unsaved.items[0].garment, lang)}` : ''}</span>
+        <button type="button" className="h-11 rounded-sm bg-tape px-4 font-bold text-ink" onClick={() => { const d = { ...unsaved, orderedOn: unsaved.orderedOn ?? openedOn }; draftRef.current = d; setDraft(d); setUnsaved(undefined); }}>{lang === 'hi' ? 'खोलें' : 'Open'}</button>
+        <button type="button" className="h-11 rounded-sm px-3 font-semibold shadow-[inset_0_0_0_2px_currentColor]" onClick={() => { dropUnsaved(); setUnsaved(undefined); }}>{lang === 'hi' ? 'हटाएँ' : 'Discard'}</button>
+      </div>}
       {/* Pick the garment first: the board then shows that garment's measurements, and the mic starts. */}
       <div className="garment-picker mx-5 mt-3" role="group" aria-label={lang==='hi'?'क्या बना रहे हैं?':'What are you making?'}>
         {PICK.map(g=><button type="button" key={g} aria-pressed={active.garment===g} onClick={()=>pickGarment(g)}>{garmentLabel(g,lang)}</button>)}
@@ -424,7 +466,35 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         flagged={issue?.item===activeIdx?issue.key:undefined} unchecked={unchecked} provisional={provisional} awaiting={awaitingField}
         noWords={noWords} unclear={repeat} heardValue={heardValue} processing={ls==='processing' || settling}
         onItem={index=>{setDraft(d=>({...d,active:index}));setHeardValue(undefined);setAwaitingField(undefined);setRepeat(false);}}
-        onEdit={(key,suggested)=>setEdit({kind:'m',item:activeIdx,key,suggested})}/>
+        onEdit={(key,suggested)=>setEdit({kind:'m',item:activeIdx,key,suggested})}
+        carried={initial?.repeatFrom === undefined || carriedOk ? [] : (Object.keys(initial.items[activeIdx]?.measurements ?? {}) as FieldKey[])
+          .filter((k) => !retaken.has(activeIdx + '.' + k) && draft.items[activeIdx]?.measurements[k] === initial.items[activeIdx]?.measurements[k])}
+        onConfirmCarried={() => setCarriedOk(true)}/>
+        {/* “किसका ऑर्डर है?” — asked once when she finishes without naming the customer. */}
+        {askingName && !draft.customerName && (
+          <div className="mx-5 mt-3 rounded-md border-2 border-tape bg-sheet p-3.5 text-ink" role="status">
+            <p className="text-[19px] font-bold leading-snug">{lang === 'hi' ? 'किसका ऑर्डर है?' : 'Whose order is this?'}</p>
+            <p className="mt-0.5 text-[15px] text-ink-3">{lang === 'hi' ? 'ग्राहक का नाम बोलिए, या यहाँ लिखिए।' : 'Say the customer’s name, or type it here.'}</p>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button type="button" onClick={() => setEdit({ kind: 'meta', key: 'customerName' })} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'नाम लिखें' : 'Type name'}</button>
+              <button type="button" onClick={() => { conv.current.closeName(); sync(); void review(); }} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'बिना नाम आगे' : 'Skip'}</button>
+            </div>
+          </div>
+        )}
+        {/* A question, not a decision: one tap applies it, or it is dropped. */}
+        {proposal && (
+          <div className="mx-5 mt-3 rounded-md border-2 border-dashed border-[#6F8BDB] bg-sheet p-3.5 text-ink" role="status">
+            <p className="text-[15px] font-bold text-[#2B4FB8]">{proposal.change ? (lang === 'hi' ? 'बदलाव का सुझाव · अभी कुछ नहीं बदला' : 'Suggested change · nothing changed yet') : (lang === 'hi' ? 'सवाल सुना, कुछ नहीं बदला' : 'Heard a question; nothing changed')}</p>
+            <p className="mt-1 text-[18px] font-semibold leading-snug">“{proposal.text}”</p>
+            {proposal.change && <p className="mt-2 flex items-baseline gap-2 text-[20px] font-bold"><span>{fieldLabel(proposal.change.key, lang)}</span>
+              <span className="num text-ink-3 line-through">{fmtNum(proposal.change.from)}″</span><span aria-hidden="true">→</span><span className="num text-[#2B4FB8]">{fmtNum(proposal.change.to)}″</span></p>}
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button type="button" onClick={() => { const step = conv.current.acceptProposal(draftRef.current, proposal, phaseRef.current); const nd = withLog(draftRef.current, step.draft, 'voice', proposal.text); draftRef.current = nd; setDraft(nd); if (step.landed) setLanded(step.landed); setProposal(undefined); sync(); }}
+                className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'यही लगाएँ' : 'Apply it'}</button>
+              <button type="button" onClick={() => setProposal(undefined)} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'रहने दें' : 'Leave it'}</button>
+            </div>
+          </div>
+        )}
         {/* Naap Check */}
         {issue && (
           <div className="mx-5 mt-3 rounded-md border-2 border-red bg-sheet p-3.5 text-ink" role="alert">
@@ -436,7 +506,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
                 if (issue.prev !== undefined) nd.items[issue.item].measurements[issue.key] = issue.prev;
                 else delete nd.items[issue.item].measurements[issue.key];
                 conv.current.context = {item:issue.item,field:issue.key,awaiting:true};
-                conv.current.issue = null; draftRef.current = nd; setDraft(nd); sync(); }}
+                conv.current.issue = null; const logged = withLog(draftRef.current, nd, 'tap'); draftRef.current = logged; setDraft(logged); sync(); }}
                 className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{issue.prev !== undefined ? (lang === 'hi' ? `पुराना रखो (${issue.prev})` : `Keep ${issue.prev}`) : (lang === 'hi' ? 'फिर बोलूँगी' : 'I will repeat')}</button>
             </div>
           </div>
@@ -454,6 +524,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
           </div>
         )}
 
+      {engineStatus==='cloud-busy' && <p role="status" className="mx-5 mt-2 rounded-sm bg-tape/25 px-3 py-2 text-[15px] font-semibold">{lang==='hi'?'ऑनलाइन पहचान व्यस्त है। अब फ़ोन की अपनी पहचान से सुन रहे हैं। आख़िरी नाप दोबारा बोलिए।':'Online recognition is busy. Now listening with the phone’s own recognition. Say the last measurement again.'}</p>}
       <details className="fitting-voice-settings mx-5"><summary>{lang==='hi'?'माइक और भाषा':'Microphone & language'} · {speechLang.startsWith('hi')?'हिन्दी':'English'}</summary>
       <div className="mt-2 flex items-center gap-2 text-sm text-ink-soft"><label htmlFor="fitting-language">{lang==='hi'?'बोलने की भाषा':'Speaking language'}</label>
         <select id="fitting-language" className="rounded-sm border border-ink-soft bg-ink px-2 py-1 text-sheet" value={speechLang}
@@ -461,10 +532,10 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
           {SPEECH_LANGS.map(v=><option key={v.code} value={v.code}>{v.label}</option>)}
         </select></div>
       <div className="mx-5 mt-2 text-sm text-ink-soft">
-        {providers.groq ? <label>{lang==='hi'?'आवाज़ पहचान':'Recognition'} <select aria-label={lang==='hi'?'आवाज़ पहचान':'Recognition engine'} className="rounded-sm border border-ink-soft bg-ink px-2 py-1 text-sheet"
+        {providers.groq && DEBUG ? <label>{lang==='hi'?'आवाज़ पहचान':'Recognition'} <select aria-label={lang==='hi'?'आवाज़ पहचान':'Recognition engine'} className="rounded-sm border border-ink-soft bg-ink px-2 py-1 text-sheet"
           disabled={micOn || settling} value={preferredEngine} onChange={e=>{const v=e.target.value as VoiceEngine;onEngineChange(v);setEngineStatus(v);}}>
           <option value="local">{lang==='hi'?'इस कंप्यूटर पर':'On this computer'}</option><option value="groq">{lang==='hi'?'ऑडियो Groq को भेजें':'Send audio to Groq'}</option></select></label> :
-          (engineStatus!=='browser' && (lang==='hi'?'आवाज़ पहचान · इस कंप्यूटर पर':'Recognition · On this computer'))}
+          DEBUG && engineStatus!=='browser' && (lang==='hi'?'आवाज़ पहचान · इस कंप्यूटर पर':'Recognition · On this computer')}
         {engineStatus==='fallback' && <p role="status">{lang==='hi'?'Groq उपलब्ध नहीं है। अब इस कंप्यूटर पर सुन रहे हैं।':'Groq is unavailable. Using local recognition.'}</p>}
         {engineStatus==='browser' && <p role="status">{lang==='hi'?'ब्राउज़र की आवाज़ पहचान चालू है।':'Using browser speech recognition.'}</p>}
       </div>
@@ -472,7 +543,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <option value="">{lang==='hi'?'डिवाइस का डिफ़ॉल्ट':'System default'}</option>{devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label || 'Mic '+(i+1)}</option>)}</select></label>}
       <p className="mt-2 text-sm text-ink-soft">{lang==='hi'?'आखिरी नाप सुनने के लिए “नाप दोहराओ” बोलें।':'Say “repeat the last measurement” to hear it back.'}</p>
       </details>
-      {engineStatus!=='browser' && <label className="voice-level mx-5 mt-3">{lang==='hi'?'माइक का स्तर':'Mic level'} <meter ref={meter} min={0} max={1} defaultValue={0}/></label>}
+      {engineStatus!=='browser' && engineStatus!=='cloud-busy' && <label className="voice-level mx-5 mt-3">{lang==='hi'?'माइक का स्तर':'Mic level'} <meter ref={meter} min={0} max={1} defaultValue={0}/></label>}
 
       <section className="voice-transcript mx-5 mt-3" aria-label={lang==='hi'?'बोले हुए शब्द':'Transcript'}>
         <div className="voice-transcript-title">{lang==='hi'?'बोले हुए शब्द':'Transcript'}{interim && <small>{lang==='hi'?'सुन रहे हैं…':'Live…'}</small>}</div>
@@ -550,7 +621,10 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <div className="flex items-center gap-3">
           <button type="button" onClick={toggleMic} disabled={settling || speaking || !!demo} aria-pressed={micOn} className="voice-dock-mic">
             <Icon name={micOn?'pause':'mic'} size={22}/>{micOn?(lang==='hi'?'रोकें':'Stop'):(lang==='hi'?'बोलें':'Speak')}</button>
-          <button type="button" disabled={settling || (!hasContent(draft) && !listening)} onClick={() => void review()}
+          <button type="button" disabled={settling || (!hasContent(draft) && !listening)} onClick={() => {
+            const q = conv.current.askName(draftRef.current); sync();
+            if (q) void say(q); else void review();
+          }}
             className="flex min-h-12 flex-1 items-center gap-3 rounded-md bg-tape px-4.5 text-left text-ink disabled:opacity-40 active:bg-tape-deep">
             <span><b className="block text-xl font-bold leading-tight">{lang === 'hi' ? 'हो गया, सुनाओ' : 'Done, read back'}</b></span>
             <Icon name="arrow" className="ml-auto" />
@@ -563,7 +637,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <button className="secondary wide" onClick={() => setPanel(null)}>{t('cancel',lang)}</button>
       </Sheet>}
       {panel === 'work' && <WorkSheet value={draft} lang={lang} onClose={() => setPanel(null)} onSave={(work) => {
-        setDraft((d) => ({ ...d, ...work, items: work.items.length ? work.items : [{ measurements: {} }], active: Math.max(0, Math.min(d.active, work.items.length - 1)) })); setPanel(null);
+        setDraft((d) => withLog(d, { ...d, ...work, items: work.items.length ? work.items : [{ measurements: {} }], active: Math.max(0, Math.min(d.active, work.items.length - 1)) }, 'tap')); setPanel(null);
       }} />}
       {panel === 'contact' && <ContactSheet forOrder lang={lang} customerId={draft.customerId ?? match?.id}
         initial={{ name:draft.customerName ?? '', phone:draft.phone ?? match?.phone, address:draft.address ?? match?.address, homeName:draft.homeName ?? match?.homeName }}
@@ -572,6 +646,13 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         }} />}
       {edit && edit.kind === 'meta' && edit.key === 'delivery' && (
         <Sheet title={t('delivery', lang)} onClose={() => setEdit(null)}>
+            <div className="mb-3 grid grid-cols-4 gap-2">
+              {([[1, 'कल', 'Tomorrow'], [3, '3 दिन', '3 days'], [7, '1 हफ़्ता', '1 week'], [14, '2 हफ़्ते', '2 weeks']] as const).map(([n, hi, en]) => {
+                const day = new Date(); day.setDate(day.getDate() + n); const iso = localDay(day);
+                return <button key={n} type="button" aria-pressed={draft.delivery === iso} onClick={() => { const nd = { ...draftRef.current, delivery: iso }; draftRef.current = nd; setDraft(nd); setEdit(null); }}
+                  className="h-12 rounded-sm bg-paper-2 text-[16px] font-semibold aria-pressed:bg-ink aria-pressed:text-tape">{lang === 'hi' ? hi : en}</button>;
+              })}
+            </div>
 
             <input type="date" aria-label={t('delivery', lang)} defaultValue={draft.delivery} onChange={(e) => setDraft({ ...draft, delivery: e.target.value || undefined })}
               className="h-14 w-full rounded-md border border-ink-3 px-4 text-xl" />

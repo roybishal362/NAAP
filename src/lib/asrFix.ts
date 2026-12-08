@@ -28,7 +28,13 @@ export function skeleton(word: string): string {
 }
 
 // Ordinary words whose skeleton equals a lexicon word: साथ (with) ≈ सात, तेरा (your) ≈ तेरह, नो (no) ≈ नौ.
-const STOP = new Set(['साथ', 'तेरा', 'तेरी', 'तेरे', 'नो', 'सारा', 'फोन', 'सब', 'दास', 'ताई', 'बार', 'आज']
+const STOP = new Set(['साथ', 'बाजे', 'बाजा', 'बाजी', 'तेरा', 'तेरी', 'तेरे', 'नो', 'सारा', 'फोन', 'सब', 'दास', 'ताई', 'बार', 'आज',
+  // Everyday words one letter away from a measurement name (found by sweeping 340 common words before a number):
+  // in shop talk they are what was said, not a mishearing.
+  'वाले', 'वाला', 'वाली', 'मेरा', 'मेरी', 'मेरे', 'शादी', 'काला', 'काले', 'काली', 'खुला', 'नीचे', 'नीचा', 'बाहर', 'बुरा', 'हफ्ता', 'हफ़्ता',
+  'डोरी', 'सुनना', 'मोटी', 'मोटा', 'गोरी', 'बारे', 'खाली', 'थोड़ा', 'थोड़ी', 'पूरा', 'पूरी', 'सीधा', 'सीता', 'सोना', 'चांदी', 'कढ़ाई', 'गोटा',
+  'मोती', 'गोली', 'गिला', 'गीला', 'कोला', 'बोला', 'चोला', 'झोला', 'ढोला', 'खोला', 'मोला', 'टोला', 'डोला', 'कोमल', 'कालू', 'बालू', 'भालू',
+  'सीमा', 'घोड़ा', 'बेटी', 'बेटा', 'बेल्ट', 'गाड़ी', 'रंग', 'कमरे', 'कमरा', 'मम्मी', 'सब्जी']
   .map(w => normalize(w)));
 
 const numberWords = new Map<string, string>();   // skeleton → canonical word
@@ -119,7 +125,13 @@ export function repairTranscript(text: string): string {
     const token = raw.replace(/ः$/u, raw === 'छः' ? 'ः' : '');
     if (exact.has(token) || STOP.has(token)) { tokens.push(token); return; }
     // Fuzzy field matches need a value close behind, so “कमरा” (room) in chatter stays a room.
-    const valueAhead = input.slice(i + 1, i + 4).some(t => isNumber(t) || t in PREFIX || resolve(t, false)?.kind !== undefined && resolve(t, false)?.kind !== 'field');
+    // The value must belong to this word: “डोरी कमर 30” has a value ahead, but it is कमर's, so डोरी stays डोरी.
+    let valueAhead = false;
+    for (const t of input.slice(i + 1, i + 3)) {
+      const kind = resolve(t, false)?.kind;
+      if (kind === 'field') break;
+      if (isNumber(t) || t in PREFIX || kind !== undefined) { valueAhead = true; break; }
+    }
     const hit = resolve(token, valueAhead || input.length <= 2 && i === input.length - 1);
     if (hit?.kind === 'prefix') { prefixes.set(tokens.length, hit.word); tokens.push(token); return; }
     if (hit) { tokens.push(hit.word); return; }

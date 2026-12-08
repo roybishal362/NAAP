@@ -6,7 +6,8 @@ import { FIELDS, META, type FieldKey } from './vocab.ts';
 export interface FittingContext { field?: FieldKey; awaiting?: boolean; item: number }
 const fieldWords = FIELDS.flatMap(f => f.syn.map(s => ({key:f.key, text:normalize(s)})))
   .sort((a,b) => b.text.length - a.text.length);
-const correction = /^(?:no|nope|sorry|actually|i mean|nahi|nahin|nhi|नहीं|नही|सॉरी|नै)\s+/u;
+// “नहीं, तीस” · “नहीं नहीं, तीस” · “नहीं जी, तीस” · “गलत है, तीस” · “अरे नहीं, तीस”
+const correction = /^(?:(?:अरे|ओह|are|arre|oh)\s+)?(?:(?:no|nope|sorry|actually|i mean|nahi|nahin|nhi|galat|wrong|नहीं|नही|सॉरी|नै|गलत|ग़लत)(?:\s+(?:है|हैं|जी|ji|hai|भाई|बहन))?\s+)+/u;
 const smallWords = new Set(['it','is','s','its','make','that','inches','inch','please','actually','now','ab','अब','रखो','रखना','यह','ये','वो','तो','इंचे','इंचेस','है','हैं','इंच','होगा','करो','कर','दो','hai','inch','karo']);
 function standaloneNumber(text: string) {
   const tokens = foldNumbers(text.split(' '));
@@ -28,7 +29,10 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   const repeatLast = /^(?:what did you hear|repeat (?:that|last measurement|the last measurement)|kitna likha|naap dohrao|कितना लिखा|कितना लिखा है|नाप दोहराओ|नाप दोहराना|फिर से बताओ)$/u.test(text);
   // ASR can end a phrase midway through “the chest is …” or “कमर का नाप है …”.
   const fieldEnding = text.replace(/(?:\s+(?:is|measures|measurement|size|ki|ka|ke|hai|naap|का|की|के|नाप|है|हैं|साइज|माप))+$/u,'');
-  const ending = fieldWords.find(f => fieldEnding === f.text || fieldEnding.endsWith(' '+f.text));
+  // “बिना बाजू” (sleeveless) or a design note naming a part (“बोट नेक”) is not a measurement waiting for its value.
+  const styleEnding = /(?:^|\s)(?:बिना|bina|no|without|बगैर|बगेर)\s+\S+$/u.test(fieldEnding)
+    || META.note.some(term => (' '+text+' ').includes(' '+normalize(term)+' '));
+  const ending = styleEnding ? undefined : fieldWords.find(f => fieldEnding === f.text || fieldEnding.endsWith(' '+f.text));
   const result = parse(text);
   const words = text.split(' ');
   const hasNumber = foldNumbers(words).some(t=>t.n !== undefined && !t.weak);
@@ -37,21 +41,140 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   // An isolated weekday in background conversation is insufficient to schedule a delivery.
   if (result.delivery && !result.items.some(i=>i.garment) && !META.delivery.some(term=>(' '+text+' ').includes(' '+normalize(term)+' ')) && words.length>2)
     delete result.delivery;
+  // “आज किसकी डिलीवरी है” / “डिलीवरी कब है” asks about deliveries; a question never sets this order's date.
+  if (result.delivery && /(?:^|\s)(?:किसकी|किसका|किसके|कौन|कौनसी|कौन सी|कब|क्या|kiski|kiska|kaun|kab|kya|whose|which|when|what)(?:\s|$)/iu.test(text)) delete result.delivery;
+  // “कल तक बता दूंगी” (I'll tell you by tomorrow) promises a reply, not a delivery date.
+  if (result.delivery && /(?:^|\s)(?:बता|बताऊंगी|बताऊंगा|बताएंगे|बताएंगी|बताती|बताता|फोन|फ़ोन|कॉल|आऊंगी|आऊंगा|आएंगी|आएंगे|आ जाऊंगी|आ जाएगी|आएगी|आएगा|सोच|सोचके|सोचकर|पूछ|पूछके|bata|bataungi|bataunga|batayenge|phone|call|aaungi|aaunga|aayegi|aayenge|soch|puch|poochh|tell|let you know)(?:\s|$)/u.test(text)
+    && !/(?:^|\s)(?:डिलीवरी|डिलिवरी|डेलिवरी|delivery|deliver|चाहिए|chahiye|देना है|dena hai|तैयार|taiyar|ready)(?:\s|$)/u.test(text))
+    delete result.delivery;
   // Recognizers write “होगया” as one word and tailors add “है / जी”; all of them end the fitting.
-  if (/^(?:(?:बस|चलो|ठीक है|अच्छा|ok|okay|bas)\s+)?(?:done|all done|ho gaya|hogaya|हो ?गया|हो ?गई|हो ?गयी|हो ?गए|हो ?गये)(?:\s+(?:है|हैं|जी|hai|ji))?$/u.test(text)) result.intent = 'finish';
+  // Only a phrase that is nothing but “done” ends it: “खाना हो गया”, “बस आ गई”, “हो गया क्या” are talk.
+  const finishOnly = /^(?:(?:बस|चलो|ठीक है|अच्छा|ok|okay|bas|chalo)\s+)?(?:done|all done|finish|finished|ho gaya|hogaya|हो ?गया|हो ?गई|हो ?गयी|हो ?गए|हो ?गये|बस इतना|bas itna|खत्म|ख़त्म|khatam|बस|bas)(?:\s+(?:है|हैं|जी|hai|ji))?$/u.test(text);
+  if (finishOnly) result.intent = 'finish';
+  else if (result.intent === 'finish') result.intent = 'empty';
+  // A “नहीं” inside a longer sentence (“नहीं नहीं, आज नहीं आ पाएगी”) is talk, not a reply to Naap.
+  if (result.intent === 'deny' && text.split(' ').filter(w => !/^(?:नहीं|नही|nahi|nahin|nhi|no|nope|गलत|ग़लत|galat|wrong|जी|ji|है|hai|अरे|are|ये|यह|वो|सही|ठीक)$/u.test(w)).length > 1) result.intent = 'empty';
   // Recognition often includes surrounding conversation. Only a standalone reply can approve a slip.
-  const approvalOnly = /^(?:(?:yes|yeah|yep|okay|ok|correct|save|it|please|kar|karo|do|haan|han|ha|theek|thik|hai|sahi|हां|हाँ|हांजी|हाँजी|जी|जी हां|ठीक|है|सही|ओके|बिल्कुल|कर|करो|दो|सेव|likh|likho|lo|write|लिख|लिखो|लो|दीजिए|दीजिये|लीजिए|रख)(?:\s+|$))+$/u.test(text);
+  const approvalOnly = /^(?:(?:yes|yeah|yep|okay|ok|correct|right|that|thats|that's|is|go|ahead|save|it|please|kar|karo|do|haan|han|ha|theek|thik|hai|sahi|agla|अगला|आगे|हां|हाँ|हांजी|हाँजी|जी|जी हां|ठीक|है|सही|ओके|बिल्कुल|कर|करो|दो|सेव|likh|likho|lo|write|लिख|लिखो|लो|दीजिए|दीजिये|लीजिए|रख)(?:\s+|$))+$/u.test(text);
   if (result.intent === 'confirm' && !approvalOnly) result.intent = 'empty';
   // “लिख दो” / “हाँ लिख दो”: the दो here means “do it”, not the number two.
-  else if (approvalOnly && result.intent !== 'confirm' && /(?:^|\s)(?:yes|yeah|ok|okay|haan|han|theek|thik|sahi|likh|likho|write|save|हां|हाँ|जी|ठीक|सही|ओके|बिल्कुल|लिख|लिखो|सेव)(?:\s|$)/u.test(text)) {
+  else if (approvalOnly && result.intent !== 'confirm' && /(?:^|\s)(?:yes|yeah|ok|okay|correct|right|haan|han|theek|thik|sahi|likh|likho|write|save|हां|हाँ|जी|ठीक|सही|ओके|बिल्कुल|लिख|लिखो|सेव)(?:\s|$)/u.test(text)) {
     result.intent = 'confirm'; result.items = []; result.warnings = []; delete result.lastMeasurement;
   }
   const explicit = META.name.some(s => (' '+text+' ').includes(' '+normalize(s)+' '));
   if (result.name && !explicit && (hasName || !result.items.some(i => i.garment))) delete result.name;
+  // “उसका नाम क्या है” asks a name, it does not give one; a long sentence about the customer does not rename her.
+  if (result.name && (/(?:^|\s)(?:क्या|कौन|किसका|किसकी|kya|kaun|what|who|is|was)(?:\s|$)/iu.test(result.name) || hasName && words.length > 5)) delete result.name;
+  // Money and dates need their own word in mid-fitting talk: “सब्जी वाले को बीस रुपये दो” is not the price.
+  const said = (list: readonly string[]) => list.some(term => (' '+text+' ').includes(' '+normalize(term)+' '));
+  if (result.price !== undefined && !said(META.price) && result.advance === undefined && !result.items.some(i => i.garment) && words.length > 3) delete result.price;
+  // “पेट्रोल का रेट सौ रुपये हो गया”: the price of something else is not this order's price.
+  if (result.price !== undefined && !result.items.some(i => i.garment) && (
+    /(?:^|\s)(?:पेट्रोल|डीजल|डीज़ल|गैस|सिलेंडर|दूध|सब्जी|सब्ज़ी|किराया|किराए|भाड़ा|भाड़ा|बिजली|टिकट|ऑटो|रिक्शा|टैक्सी|सोना|सोने|चांदी|प्याज|टमाटर|आटा|चावल|दाल|तेल|फीस|किलो|petrol|diesel|gas|cylinder|milk|doodh|sabzi|sabji|rent|kiraya|bijli|electricity|ticket|auto|rickshaw|taxi|gold|sona|fees|kilo)(?:\s|$)/u.test(text)))
+    delete result.price;
+  // “पांच सौ का नोट है क्या” is a question, not a design note.
+  if (result.notes && /(?:^|\s)(?:क्या|kya)$/u.test(text)) delete result.notes;
+  // “डिज़ाइन वाली किताब दिखाओ” asks for the design book; “… दिखाओ / लाओ” is a request to someone, not a note for the slip.
+  if (result.notes && (/^(?:वाली|वाला|वाले|की|का|के|wali|wala|wale|ki|ka|ke)(?:\s|$)/u.test(result.notes)
+    || /(?:^|\s)(?:दिखाओ|दिखा दो|दिखाना|दिखाइए|दिखाइये|लाओ|ले आओ|लाना|लाइए|लेकर आओ|बुलाओ|ढूंढो|खोलो|dikhao|dikha do|lao|le aao|show|bring|open)(?:\s+(?:ना|जी|na|ji|please))?$/u.test(text)))
+    delete result.notes;
+  // “लंबाई एक इंच बढ़ा दो” is a change, not a size. Writing 1 would be wrong; ask for the full value instead.
+  // A number that counts something else (“पांच बजे”, “बारह नंबर”, “दो दिन”, “बीस तारीख”) is not a measurement.
+  const counted = new Set<number>();
+  const toks = foldNumbers(words);
+  toks.forEach((t, k) => { if (t.n !== undefined && /^(?:बजे|baje|नंबर|number|no|दिन|din|तारीख|तारीख़|tarikh|साल|saal|मिनट|minute|minutes|घंटे|घंटा|ghante|डिग्री|degree|लोग|log|हजार|हज़ार|hazar|बार|किलो|kilo|रुपये|रुपए|rupaye|rupees|साड़ियां|पीस|piece|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|january|february|march|april|june|july|august|september|october|november|december)$/u.test(toks[k + 1]?.t ?? '')) counted.add(t.n); });
+  if (counted.size) for (const it of result.items) for (const [k, v] of Object.entries(it.measurements)) if (v !== undefined && counted.has(v)) delete it.measurements[k as FieldKey];
+  // Centimetres: “कमर 66 सेंटीमीटर” is 26 inches. Naap keeps inches, rounded to a quarter.
+  if (/(?:^|\s)(?:सेंटीमीटर|सेमी|cm|centimeter|centimetre|centimeters|centimetres|सेंटी)(?:\s|$)/u.test(text))
+    for (const it of result.items) for (const [k, v] of Object.entries(it.measurements)) if (v !== undefined) { it.measurements[k as FieldKey] = Math.round(v / 2.54 * 4) / 4; result.warnings.push('converted-cm'); }
+  // “कमर आधा इंच ढीली”: half an inch has no digit, so it is found here (one field named, a clear direction).
+  const halfInch = /(?:^|\s)(?:आधा|आधी|aadha|adha|half|आधे)\s+(?:इंच|inch|inches)(?:\s|$)/u.test(text) && !result.items.some(i => Object.values(i.measurements).some(v => v !== undefined));
+  const halfField = halfInch ? fieldWords.find(f => (' ' + text + ' ').includes(' ' + f.text + ' '))?.key : undefined;
+  const relative = /(?:^|\s)(?:छोटी|छोटा|छोटे|बड़ी|बड़ा|बडी|बडा|गहरा|गहरी|ऊंचा|ऊंची|chhota|chhoti|bada|badi|gehra|shorter|longer|deeper|बढ़ा|बढ़ाओ|बढ़ाना|बढा|बढ़ाओ|घटा|घटाओ|घटाना|कम|ज़्यादा|ज्यादा|ढीला|ढीली|टाइट|badha|badhao|ghata|ghatao|kam|zyada|jyada|dheela|tight|loose|increase|decrease|reduce|less|more)(?:\s|$)/u.test(text)
+    && (result.items.some(i => Object.values(i.measurements).some(v => v !== undefined && v < 6)) || halfField !== undefined);
+  // “बाजू दो इंच छोटी”, “कमर आधा इंच ढीली”: a change BY an amount. Never written as the value itself; the conversation
+  // turns it into a proposal from the current value when the direction is clear (“ऊँचा गला” is not: higher = shallower).
+  let relativeChange: { key: FieldKey; delta: number } | undefined;
+  if (relative) {
+    const only = (halfField ? [[halfField, 0.5]] : result.items.flatMap(i => Object.entries(i.measurements).filter(([, v]) => v !== undefined))) as [FieldKey, number][];
+    const down = /(?:^|\s)(?:छोटी|छोटा|छोटे|कम|घटा|घटाओ|घटाना|घटा दो|टाइट|chhota|chhoti|chhote|kam|ghata|ghatao|tight|shorter|reduce|decrease|less)(?:\s|$)/u.test(text);
+    const up = /(?:^|\s)(?:बड़ी|बड़ा|बडी|बडा|गहरा|गहरी|बढ़ा|बढ़ाओ|बढ़ाना|बढा|ज़्यादा|ज्यादा|ढीला|ढीली|लूज़|लूज|bada|badi|gehra|gehri|badha|badhao|zyada|jyada|dheela|dheeli|loose|longer|deeper|increase|more)(?:\s|$)/u.test(text);
+    if (only.length === 1 && up !== down) relativeChange = { key: only[0][0], delta: up ? only[0][1] : -only[0][1] };
+    for (const it of result.items) it.measurements = {}; delete result.lastMeasurement; result.warnings = result.warnings.filter(w => w !== 'unassigned-number');
+  }
+  if (result.advance !== undefined && !said(META.advance) && words.length > 3) delete result.advance;
+  // A question (“would full sleeves cost more?”, “कमर तीस कर दें क्या”) is not a decision: nothing is written.
+  // What it would have changed is kept as a proposal the tailor can apply with one tap.
+  let proposal: typeof result | undefined;
+  if (isQuestion(raw, text) && hasDecision(result)) {
+    proposal = structuredClone(result);
+    result.items = [{ measurements: {} }]; delete result.lastMeasurement; result.warnings = [];
+    delete result.price; delete result.advance; delete result.delivery; delete result.notes;
+    result.intent = 'empty';
+  }
+  // “one left pocket for my phone” / “बाएँ जेब फोन के लिए”: a pocket request is kept as an instruction, in her words.
+  else if (/(?:^|\s)(?:pocket|pockets|पॉकेट|पाकेट|जेब|jeb|zeb)(?:\s|$)/iu.test(text) && !result.items.some(i => i.requirements?.instructions?.includes(text))) {
+    const it = result.items.at(-1)!;
+    it.requirements = { ...it.requirements, instructions: [it.requirements?.instructions, raw.trim().replace(/[.।]+$/u, '')].filter(Boolean).join(', ') };
+    if (result.intent === 'empty') result.intent = 'order';
+  }
   const field = result.lastMeasurement;
   const tail = ending && result.items.at(-1)?.measurements[ending.key] === undefined ? ending : undefined;
   let next = tail ? {field:tail.key,awaiting:true} : field ? {field,awaiting:false} : undefined;
   if (result.warnings.includes('unassigned-number') && !tail) next = undefined;
   const unassignedValue = !next && result.warnings.includes('unassigned-number') ? standaloneNumber(text.replace(correction,'')) : undefined;
-  return {result,next,repeatLast,unassignedValue,measurementMentioned:hasNumber || hasField || hasCorrection};
+  if (proposal) next = undefined;
+  return {result,next:relative ? undefined : next,repeatLast,unassignedValue:relative || proposal ? undefined : unassignedValue,relative,relativeChange,proposal,measurementMentioned:!proposal && (hasNumber || hasField || hasCorrection)};
+}
+
+const hasDecision = (r: ReturnType<typeof parse>) => r.items.some(i => i.requirements || Object.keys(i.measurements).length)
+  || r.price !== undefined || r.advance !== undefined || Boolean(r.delivery);
+/**
+ * Is this a question rather than an instruction? Question words decide; a “?” alone does not, because a tailor
+ * reading the tape often says “छाती चौंतीस?” with a rising voice and means the value.
+ */
+export function isQuestion(raw: string, text: string) {
+  const t = ' ' + text.trim() + ' ';
+  const words = text.trim().split(/\s+/).length;
+  if (/^\s*(?:would|should|could|can|will|shall|does|did|is|are|was|how|what|why|which|whether)\s/iu.test(text)) return true;
+  if (/^\s*(?:क्या|kya)\s/u.test(text) || /\s(?:क्या|kya)\s*$/u.test(t)) return true;
+  if (/\s(?:कितना|कितनी|कितने|kitna|kitni|kitne|how much|cost|खर्चा|ज़्यादा पैसे|ज्यादा पैसे|पैसे लगेंगे)\s/u.test(t)) return true;
+  return /\?\s*$/.test(raw) && words > 3;
+}
+
+const NAME_FILLER = new Set(['जी','ji','ka','का','ki','की','ke','के','ye','ये','यह','yeh','ho','हैं','hai','है','naam','naap','नाम','order','ordar','odar','आर्डर','ऑर्डर','ओडर','इनका','इनकी','inka','inki','madam','मैडम','mam','ma','आंटी','aunty','ji.','hain','हूँ','hu','mera','मेरा','मेरी','meri','my','name','is','its',"it's",'this','these','the','for']);
+/**
+ * The tailor was just asked “किसका ऑर्डर है?”. Her answer is a bare name: one to three words,
+ * with or without “जी / ka naam / ye … ji ka hai”. Anything with a garment, measurement,
+ * number, money or a yes/no is not a name. Returns undefined when it is not clearly a name.
+ */
+export function answerName(raw: string): string | undefined {
+  if (isNoise(raw)) return;
+  const text = repairTranscript(raw).replace(/[.,!?।]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const kept = text.split(' ').filter(w => w && !NAME_FILLER.has(w));
+  if (!kept.length || kept.length > 3) return;
+  if (!kept.every(w => /^[\p{L}\p{M}]+$/u.test(w))) return;
+  if (kept.join('').length < 3 || kept.some(w => HALLUCINATIONS.has(w.toLowerCase()))) return;
+  // “किसका ऑर्डर है” heard back from Naap's own speaker, or a counter-question, is not a name.
+  if (kept.some(w => /^(?:किसका|किसकी|किसके|किस|कौन|क्या|कब|कहाँ|कहां|kiska|kiski|kaun|kya|whose|who|what)$/iu.test(w))) return;
+  const r = parse(kept.join(' '));
+  const hasData = r.items.some(i => i.garment || i.requirements || Object.keys(i.measurements).length) || r.price !== undefined || r.advance !== undefined || r.delivery || r.phone || r.notes;
+  if (hasData || r.intent !== 'order' || r.warnings.length) return;
+  if (kept.some(w => fieldWords.some(f => f.text === w))) return;
+  if (!r.name) return;
+  return kept.map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+}
+
+// Whisper writes these for silence, a beep or hall noise (seen in Naap's own stage tests and widely reported).
+// They are never a tailor's words during a fitting, so they are dropped before anything else sees them.
+const HALLUCINATIONS = new Set(['धन्यवाद','शुक्रिया','thank you','thanks','thank you so much','thanks for watching','thank you for watching',
+  'प्रस्तुति','प्रस्तुति प्रस्तुति','झाल','पूछता है','सब्सक्राइब','subscribe','please subscribe','like and subscribe','बाय','bye','music','संगीत','you',
+  'हम्म','हम्','उम्','hmm','hm','um','uh','ah','आह','ओह']);
+export function isNoise(raw: string) {
+  const t = raw.toLowerCase().replace(/[.,!?।"'()[\]♪*-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return true;
+  if (HALLUCINATIONS.has(t)) return true;
+  // The same word over and over (“प्रस्तुति प्रस्तुति प्रस्तुति”) is a recognizer loop, unless it is a number said twice.
+  const words = t.split(' ');
+  return words.length > 1 && words.every(w => w === words[0]) && foldNumbers([words[0]])[0]?.n === undefined;
 }

@@ -1,16 +1,18 @@
 import { dialNumber, type Contact, type Material, type Studio } from './billing.ts';
 import { hasItemDetails, type Design } from './catalogue.ts';
-import { previewId } from '../app/themes.ts';
+import { dbName } from './workspace.ts';
 import Dexie, { type Table } from 'dexie';
 import type { Item } from './parse.ts';
 import { matchNames, nameKey } from './translit.ts';
 import type { Draft } from './draft.ts';
 
-export type Status = 'new' | 'cutting' | 'stitching' | 'ready' | 'delivered';
-export const STATUSES: Status[] = ['new', 'cutting', 'stitching', 'ready', 'delivered'];
+import { newUid, STAGES, upgradeOrder, type OrderHistory, type Status } from './history.ts';
 
-export interface Customer extends Contact { id?: number; key: string; createdAt: number }
-export interface Order {
+export type { Status };
+export const STATUSES: Status[] = STAGES;
+
+export interface Customer extends Contact { id?: number; uid?: string; key: string; createdAt: number }
+export interface Order extends OrderHistory {
   id?: number;
   customerId: number;
   customerName: string;
@@ -36,12 +38,20 @@ class NaapDB extends Dexie {
   orders!: Table<Order, number>;
   designs!: Table<Design, number>;
   constructor() {
-    super(previewId ? 'naap.preview.' + previewId : 'naap');
+    super(dbName);
     this.version(1).stores({
       customers: '++id, key, phone, createdAt',
       orders: '++id, customerId, status, delivery, createdAt',
     });
     this.version(2).stores({ designs: '++id, garment, kind, updatedAt' });
+    // v3 (Dec 2026): stable ids, status timeline, payments, measurement change log, fit marks.
+    // Additive only: no field is removed or rewritten, and IndexedDB runs the whole upgrade as one
+    // transaction, so a failure leaves the v2 book exactly as it was.
+    this.version(3).stores({ customers: '++id, key, phone, createdAt, uid', orders: '++id, customerId, status, delivery, createdAt, uid' })
+      .upgrade(async (tx) => {
+        await tx.table('customers').toCollection().modify((c: Customer) => { c.uid ??= newUid(); });
+        await tx.table('orders').toCollection().modify((o: Order) => { Object.assign(o, upgradeOrder(o)); });
+      });
   }
 }
 
@@ -62,7 +72,7 @@ export function findContact(customers: Customer[], name: string, phone?: string,
 
 export async function upsertCustomer(name: string, phone?: string, id?: number, details: Pick<Contact, 'address' | 'homeName'> = {}): Promise<Customer> {
   const found = id ? await db.customers.get(id) : findContact(await db.customers.toArray(), name, phone, details.address, details.homeName);
-  const c: Customer = { ...found, name: found?.name ?? name, key: found?.key ?? nameKey(name), phone: phone?.trim() || found?.phone,
+  const c: Customer = { ...found, uid: found?.uid ?? newUid(), name: found?.name ?? name, key: found?.key ?? nameKey(name), phone: phone?.trim() || found?.phone,
     address: details.address?.trim() || found?.address, homeName: details.homeName?.trim() || found?.homeName,
     createdAt: found?.createdAt ?? Date.now() };
   c.id = await db.customers.put(c);
@@ -76,7 +86,7 @@ export async function saveContact(contact: Contact, id?: number) {
     if (!await db.customers.update(id, fields)) throw new Error('Customer missing');
     return id;
   }
-  return db.customers.add({ ...fields, createdAt: Date.now() });
+  return db.customers.add({ ...fields, uid: newUid(), createdAt: Date.now() });
 }
 
 export async function saveDraft(d: Draft, fallbackName: string, studio: Studio = { shopName: 'Naap' }): Promise<Order> {
@@ -89,7 +99,7 @@ export async function saveDraft(d: Draft, fallbackName: string, studio: Studio =
       const samePhone = d.phone ? (await db.customers.toArray()).filter((c) => dialNumber(c.phone) === dialNumber(d.phone)) : [];
       if (samePhone.length === 1) cust = samePhone[0];
       else {
-        cust = { name: fallbackName, key: nameKey(fallbackName), phone: d.phone, address: d.address, homeName: d.homeName, createdAt: Date.now() };
+        cust = { uid: newUid(), name: fallbackName, key: nameKey(fallbackName), phone: d.phone, address: d.address, homeName: d.homeName, createdAt: Date.now() };
         cust.id = await db.customers.add(cust);
       }
     }
@@ -100,6 +110,8 @@ export async function saveDraft(d: Draft, fallbackName: string, studio: Studio =
       items: d.items.filter(hasItemDetails),
       materials: d.materials, price: d.price, advance: d.advance, delivery: d.delivery, orderedOn: d.orderedOn, rush: d.rush, notes: d.notes,
       status: 'new', createdAt: now, updatedAt: now,
+      uid: newUid(), statusHistory: [{ at: now, status: 'new' }],
+      ...(d.changes?.length && { changes: d.changes.map((c) => ({ ...c, at: Math.min(c.at, now) })) }),
     };
     o.id = await db.orders.add(o);
     return o;
@@ -116,4 +128,50 @@ export async function latestMeasurements(customerId: number): Promise<{ garment?
     if (!seen.has(k)) seen.set(k, { garment: it.garment, measurements: it.measurements, date: o.createdAt });
   }
   return [...seen.values()];
+}
+
+/**
+ * Change one saved order safely: re-reads it inside a transaction, applies a pure change from history.ts,
+ * and refuses if someone else changed it since `expectedUpdatedAt` (another tab or the restore).
+ */
+export async function changeOrder(id: number, fn: (o: Order) => Order, expectedUpdatedAt?: number): Promise<Order> {
+  return db.transaction('rw', db.orders, async () => {
+    const current = await db.orders.get(id);
+    if (!current) throw new Error('Order missing');
+    if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) throw new Error('Order changed');
+    const next = fn(current);
+    if (next !== current) await db.orders.put(next);
+    return next;
+  });
+}
+
+export interface Removed { customers: Customer[]; orders: Order[] }
+
+/** Deletes an order for real and returns it, so the screen can offer Undo. */
+export async function deleteOrder(id: number): Promise<Removed> {
+  return db.transaction('rw', db.orders, async () => {
+    const o = await db.orders.get(id);
+    if (!o) return { customers: [], orders: [] };
+    await db.orders.delete(id);
+    return { customers: [], orders: [o] };
+  });
+}
+
+/** Deletes a customer and every order of theirs (the right to be forgotten), returning them for Undo. */
+export async function deleteCustomer(id: number): Promise<Removed> {
+  return db.transaction('rw', db.customers, db.orders, async () => {
+    const c = await db.customers.get(id);
+    const orders = await db.orders.where('customerId').equals(id).toArray();
+    await db.orders.bulkDelete(orders.map((o) => o.id!));
+    await db.customers.delete(id);
+    return { customers: c ? [c] : [], orders };
+  });
+}
+
+/** Undo for the two deletes above: puts the same records back with the same ids. */
+export async function restoreRemoved(r: Removed) {
+  await db.transaction('rw', db.customers, db.orders, async () => {
+    if (r.customers.length) await db.customers.bulkPut(r.customers);
+    if (r.orders.length) await db.orders.bulkPut(r.orders);
+  });
 }

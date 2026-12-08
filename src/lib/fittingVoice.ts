@@ -16,7 +16,7 @@ export function warmFittingVoice() {
   return probe;
 }
 export type VoiceEngine = 'local'|'groq';
-export type EngineStatus = VoiceEngine|'browser'|'fallback';
+export type EngineStatus = VoiceEngine|'browser'|'fallback'|'cloud-busy';
 export type VoiceOptions = {groq:boolean;captions:{hi:boolean;en:boolean}};
 export const offlineOptions:VoiceOptions = {groq:false,captions:{hi:false,en:false}};
 export async function voiceOptions():Promise<VoiceOptions> {
@@ -57,9 +57,15 @@ export class FittingVoice {
   private count = 0;
   private lastSound = Date.now();
   private browserHearing = false;
+  private cloudDown = false;
+  private switchedLocal = false;
   private segments = new Utterances(frames => this.enqueue(frames));
-  constructor(lang: string, handlers: SessionHandlers, engine:VoiceEngine='local', onEngine:(engine:EngineStatus)=>void=()=>{}, deviceId?:string, showLevel:(level:number)=>void=()=>{}) {
-    this.lang = lang; this.h = handlers; this.engine=engine; this.onEngine=onEngine; this.deviceId=deviceId; this.showLevel=showLevel;
+  private engineChoice: Promise<VoiceEngine>;
+  /** engine may be a promise: the mic must open inside the tap, before the server has said whether Groq is on. */
+  constructor(lang: string, handlers: SessionHandlers, engine:VoiceEngine|Promise<VoiceEngine>='local', onEngine:(engine:EngineStatus)=>void=()=>{}, deviceId?:string, showLevel:(level:number)=>void=()=>{}) {
+    this.lang = lang; this.h = handlers; this.onEngine=onEngine; this.deviceId=deviceId; this.showLevel=showLevel;
+    this.engineChoice = Promise.resolve(engine).catch(() => 'local' as VoiceEngine);
+    this.engine = typeof engine === 'string' ? engine : 'local';
   }
   get isActive() { return this.active; }
   get hasFailed() { return this.failed; }
@@ -69,10 +75,12 @@ export class FittingVoice {
     this.active = true;
     this.h.onState('starting');
     this.available = warmFittingVoice();
-    this.onEngine(this.engine);
     void voiceOptions().then(v=>{ this.captions=v.captions[this.lang.startsWith('hi')?'hi':'en']; });
     if (!localCapture()) { this.startBrowser(); return; }
-    await this.capture();
+    const capturing = this.capture();
+    this.engine = await this.engineChoice;
+    this.onEngine(this.engine);
+    await capturing;
     if (this.engine==='local' && !await this.available && this.active) {
       this.releaseCapture();
       this.startBrowser();
@@ -156,18 +164,29 @@ export class FittingVoice {
     const body = wave(frames, this.context!.sampleRate);
     this.count++; this.state();
     this.queue = this.queue.then(async () => {
-      if (!this.active || this.engine==='local' && !await this.available) return;
+      if (!this.cloudDown && !this.switchedLocal) this.engine = await this.engineChoice;
+      if (!this.active || this.cloudDown || this.engine==='local' && !await this.available) return;
       for (let attempt = 0; ; attempt++) {
         let r: Response;
         try { r = await fetch('/api/voice/transcribe?lang='+this.lang.slice(0,2)+'&engine='+this.engine,{
           method:'POST',headers:{'Content-Type':'audio/wav'},body,signal:this.abort.signal,
         }); } catch (e) {
-          if (!this.active || attempt >= 2) throw e;
-          await delay(600*(attempt+1)); continue;
+          if (!this.active || this.abort.signal.aborted) throw e;
+          if (attempt < 2) { await delay(600*(attempt+1)); continue; }
+          // The network dropped for a few seconds: carry on with the browser instead of ending the fitting.
+          if (this.engine === 'groq' && this.switchToBrowser()) return;
+          throw e;
         }
         if (!r.ok && this.engine==='groq') {
-          if (!await this.available) throw new Error('Cloud recognition unavailable');
-          this.engine='local';this.onEngine('fallback');continue;
+          // A busy cloud (429) or a hiccup (5xx): wait briefly, at most about 3 s in all, never a long stall.
+          if ((r.status === 429 || r.status >= 500) && attempt < 2) {
+            const wait = Number(r.headers.get('retry-after'));
+            await delay(Math.min(1500, wait > 0 ? wait * 1000 : 700)); continue;
+          }
+          if (await this.available) { this.engine='local'; this.switchedLocal=true; this.onEngine('fallback'); continue; }
+          // No recognizer on this server (Vercel): carry on with the browser's own speech service.
+          if (this.switchToBrowser()) return;
+          throw new Error('Cloud recognition unavailable');
         }
         if (r.status >= 500 && attempt < 2) { await delay(700); continue; }
         if (r.status === 429 && attempt < 40) { await delay(500); continue; }
@@ -180,6 +199,17 @@ export class FittingVoice {
         break;
       }
     }).catch(() => { if (this.active) this.fail('error'); }).finally(() => { this.count--; this.state(); });
+  }
+  /** The cloud recognizer gave up mid-fitting: keep listening through the browser instead of stopping. */
+  private switchToBrowser() {
+    if (!this.active || this.browser) return Boolean(this.browser);
+    if (!speechSupported()) return false;
+    this.cloudDown = true;
+    this.releaseCapture();
+    this.h.onInterim('');
+    this.startBrowser();
+    this.onEngine('cloud-busy');
+    return true;
   }
   private fail(state: 'denied'|'error') { this.failed = true; this.stop(); this.h.onState(state); }
   /** Hold capture, transcribe the final partial phrase, then let review use the updated draft. */

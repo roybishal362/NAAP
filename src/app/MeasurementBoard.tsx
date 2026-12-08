@@ -13,9 +13,11 @@ type Props = {
   draft: Draft; lang: Lang; landed: string | null; previous?: Measurements; flagged?: FieldKey; unchecked?: FieldKey[];
   provisional: Measurements; awaiting?: FieldKey; unclear: boolean; heardValue?: number; noWords: boolean;
   processing: boolean; onItem: (index:number)=>void; onEdit: (key:FieldKey, suggested?:number)=>void;
+  /** Values carried over from the last fit that she has not re-taken or confirmed yet (shown in chalk). */
+  carried?: FieldKey[]; onConfirmCarried?: ()=>void;
 };
 
-export function MeasurementBoard({draft,lang,landed,previous,flagged,unchecked=[],provisional,awaiting,unclear,heardValue,noWords,processing,onItem,onEdit}:Props) {
+export function MeasurementBoard({draft,lang,landed,previous,flagged,unchecked=[],provisional,awaiting,unclear,heardValue,noWords,processing,onItem,onEdit,carried=[],onConfirmCarried}:Props) {
   const [picker,setPicker]=useState<'all'|'heard'|null>(null);
   const hi=lang==='hi';
   const item=draft.items[draft.active];
@@ -46,15 +48,19 @@ export function MeasurementBoard({draft,lang,landed,previous,flagged,unchecked=[
         const v=values[k], candidate=provisional[k], checking=candidate!==undefined && candidate!==v;
         const delta=v!==undefined && previous?.[k]!==undefined ? v-previous[k]! : 0;
         return <button type="button" key={k} className="measure-cell" data-field={k}
-          data-state={checking?'pending':v===undefined?'empty':'captured'} data-latest={landed===draft.active+'.'+k} data-flagged={flagged===k} data-unchecked={v!==undefined && unchecked.includes(k)}
+          data-state={checking?'pending':v===undefined?'empty':'captured'} data-latest={landed===draft.active+'.'+k} data-flagged={flagged===k} data-unchecked={v!==undefined && unchecked.includes(k)} data-carried={v!==undefined && !checking && carried.includes(k)}
           onClick={()=>onEdit(k)}>
           <span className="measure-label">{fieldLabel(k,lang)}</span>
           <strong>{v!==undefined ? fmtNum(v)+'″' : checking ? fmtNum(candidate)+'″' : '—'}</strong>
           {checking && <small>{hi?'जाँच जारी':'Checking'}{v!==undefined && ' · '+fmtNum(candidate)+'″'}</small>}
-          {!checking && delta!==0 && <small>{delta>0?'+':'−'}{fmtNum(Math.abs(delta))}{hi?' पिछले नाप से':' vs last'}</small>}
+          {!checking && v!==undefined && carried.includes(k) && <small>{hi?'पिछला नाप':'Last fit'}</small>}
+          {!checking && !carried.includes(k) && delta!==0 && <small>{delta>0?'+':'−'}{fmtNum(Math.abs(delta))}{hi?' पिछले नाप से':' vs last'}</small>}
         </button>;
       })}
     </div>
+    {carried.length>0 && <div className="measure-carry" role="status"><Icon name="replay" size={16}/>
+      <span>{hi?`${carried.length} नाप पिछली फिटिंग से। नया बोलें, या`:`${carried.length} values from the last fit. Say new ones, or`}</span>
+      {onConfirmCarried && <button type="button" onClick={onConfirmCarried}>{hi?'सब पहले जैसा ✓':'All the same ✓'}</button>}</div>}
     {heardValue!==undefined ? <button type="button" className="measure-prompt" onClick={()=>setPicker('heard')}>
       {hi?fmtNum(heardValue)+' इंच सुना। किसका नाप है?':'Heard '+fmtNum(heardValue)+' inches. Choose the field.'}</button>
       : <p className="measure-feedback" role="status">{noWords ? (hi?'शब्द साफ़ नहीं थे। नाप दोबारा बोलें या जोड़ें।':'No clear words. Repeat the measurement or add it here.')

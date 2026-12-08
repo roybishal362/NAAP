@@ -50,7 +50,7 @@ export function ContactSheet({ lang, initial, customerId, forOrder, onSave, onCl
   </form></Sheet>;
 }
 
-export interface WorkDetails extends Charges { items: Item[] }
+export interface WorkDetails extends Omit<Charges, 'payments'> { items: Item[] }
 
 export function BillBreakdown({ value, lang, legacy = false, quote = false }: { value: Charges; lang: Lang; legacy?: boolean; quote?: boolean }) {
   const { total, balance } = billTotals(value);

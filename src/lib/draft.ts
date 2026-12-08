@@ -2,6 +2,7 @@ import { hasItemDetails } from './catalogue.ts';
 import type { Material } from './billing.ts';
 import type { Item, ParseResult } from './parse.ts';
 import type { FieldKey } from './vocab.ts';
+import type { Change } from './history.ts';
 
 export interface Draft {
   customerId?: number;
@@ -18,6 +19,10 @@ export interface Draft {
   orderedOn?: string;
   rush?: boolean;
   notes?: string;
+  /** What changed during the fitting and how (voice, tap, repeat); saved with the order. */
+  changes?: Change[];
+  /** The past order this one repeats (its fitted marks seeded the values). */
+  repeatFrom?: number;
 }
 
 export const emptyDraft = (): Draft => ({ items: [{ measurements: {} }], active: 0 });

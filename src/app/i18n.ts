@@ -118,7 +118,7 @@ const S = {
   start: { hi: 'शुरू करें', en: 'Start' },
   welcome: { hi: 'नमस्ते! नाप बोलिए, ऐप लिखेगा।', en: 'Welcome! Speak measurements, the app writes them.' },
   exportData: { hi: 'बैकअप डाउनलोड करें', en: 'Download backup' },
-  loadSample: { hi: 'नमूना डेटा डालें', en: 'Load sample data' },
+  loadSample: { hi: 'नमूना दुकान देखें', en: 'Open the sample shop' },
   heard: { hi: 'सुना', en: 'Heard' },
   check: { hi: 'जाँचें', en: 'Check' },
   cancel: { hi: 'रद्द', en: 'Cancel' },
@@ -127,6 +127,7 @@ const S = {
   status_new: { hi: 'नया', en: 'New' },
   status_cutting: { hi: 'कटिंग', en: 'Cutting' },
   status_stitching: { hi: 'सिलाई', en: 'Stitching' },
+  status_trial: { hi: 'ट्रायल', en: 'Trial' },
   status_ready: { hi: 'तैयार', en: 'Ready' },
   status_delivered: { hi: 'दे दिया', en: 'Delivered' },
 } satisfies Record<string, Record<Lang, string>>;

@@ -70,10 +70,17 @@ export function EditSheet({ title, value, onSave, onClose, lang, numeric = true,
   const [v, setV] = useState(value === undefined ? '' : String(value));
   return <Sheet title={title} onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); onSave(v); }}>
     <input aria-label={title} value={v} onChange={(e) => setV(e.target.value)} inputMode={phone ? 'tel' : numeric ? 'decimal' : 'text'}
+      autoFocus onFocus={(e) => e.currentTarget.select()}
       className="h-14 w-full rounded-sm border border-ink-3 bg-paper px-4 text-2xl" />
     {fractions && <div className="mt-3 grid grid-cols-4 gap-2">
       {[0, 0.25, 0.5, 0.75].map((f) => <button key={f} type="button" onClick={() => setV(String(Math.floor(parseFloat(v) || 0) + f))}
         className="h-12 rounded-sm bg-paper-2 text-xl font-semibold">{f === 0 ? '·0' : fmtNum(f)}</button>)}
+    </div>}
+    {/* The tape correction: nudge by a quarter or half inch without retyping (the usual trial change). */}
+    {fractions && <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-label={lang === 'hi' ? 'थोड़ा घटाएँ या बढ़ाएँ' : 'Nudge'}>
+      {[-0.5, -0.25, 0.25, 0.5].map((d) => <button key={d} type="button" disabled={!(parseFloat(v) > 0)}
+        onClick={() => setV(String(Math.max(0, Math.round(((parseFloat(v) || 0) + d) * 4) / 4)))}
+        className="h-12 rounded-sm bg-sheet text-lg font-semibold ring-1 ring-ink-3 disabled:opacity-40">{d < 0 ? '−' : '+'}{fmtNum(Math.abs(d))}</button>)}
     </div>}
     <div className="mt-4 grid grid-cols-2 gap-3">
       <button type="button" onClick={onClose} className="secondary">{t('cancel', lang)}</button>

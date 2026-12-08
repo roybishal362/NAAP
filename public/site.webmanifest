@@ -4,8 +4,8 @@
   "description": "Speak the measurements. Naap writes the order.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6efe6",
-  "theme_color": "#792c4b",
+  "background_color": "#F6F4EF",
+  "theme_color": "#F6F4EF",
   "lang": "hi",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

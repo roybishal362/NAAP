@@ -29,6 +29,7 @@ export const RANGES: Record<FieldKey, [number, number]> = {
   chest: [16, 70], upper_chest: [16, 70], waist: [14, 70], hip: [16, 80], shoulder: [8, 26], length: [6, 72],
   sleeve_length: [2, 36], sleeve_round: [5, 26], armhole: [8, 32], neck_front: [1, 16], neck_back: [1, 16], neck: [8, 26],
   bottom: [4, 34], thigh: [10, 44], knee: [8, 32], calf: [6, 26], wrist: [4, 14], point: [4, 16], collar: [10, 24],
+  stomach: [20, 70], back_width: [10, 24], cuff: [6, 14], inseam: [18, 40], rise: [7, 16],
 };
 
 export function normalize(text: string): string {
@@ -36,8 +37,9 @@ export function normalize(text: string): string {
     .normalize('NFC')
     .toLowerCase()
     .replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966))
+    .replace(/[০-৯]/g, digit => String(digit.charCodeAt(0) - 0x09E6))   // Bengali digits ৩৪ → 34
     .replace(/(\d+)\s*([¼½¾])/gu, (_, n, f) => String(Number(n)+({'¼':.25,'½':.5,'¾':.75} as Record<string,number>)[f]))
-    .replace(/(\d+)\s+(1\/2|1\/4|3\/4)(?![\/\d])/g, (_, n, f) => String(Number(n)+({'1/2':.5,'1/4':.25,'3/4':.75} as Record<string,number>)[f]))
+    .replace(/(\d+)\s+(1\/2|1\/4|3\/4)(?![/\d])/g, (_, n, f) => String(Number(n)+({'1/2':.5,'1/4':.25,'3/4':.75} as Record<string,number>)[f]))
     .replace(/़/g, '')          // nukta
     .replace(/ँ/g, 'ं')    // chandrabindu → anusvara
     .replace(/₹\s*/g, ' ')
@@ -51,8 +53,15 @@ export function normalize(text: string): string {
     .trim();
 }
 
+// “15 दिसंबर को डिलीवरी”: a day with a month name.
+const MONTHS: string[][] = [
+  ['january', 'jan', 'जनवरी'], ['february', 'feb', 'फरवरी', 'फ़रवरी'], ['march', 'मार्च'], ['april', 'अप्रैल', 'अप्रेल'],
+  ['may', 'मई'], ['june', 'जून'], ['july', 'जुलाई'], ['august', 'aug', 'अगस्त'], ['september', 'sept', 'सितंबर', 'सितम्बर'],
+  ['october', 'oct', 'अक्टूबर', 'अक्तूबर'], ['november', 'nov', 'नवंबर', 'नवम्बर'], ['december', 'dec', 'दिसंबर', 'दिसम्बर', 'disambar'],
+];
+
 type SpanKind = 'requestNote' | 'requirement' | 'field' | 'garment' | 'price' | 'advance' | 'delivery' | 'phonekw' | 'namekw' | 'note' | 'rupee'
-  | 'weekday' | 'relday' | 'nextweek' | 'tareekh' | 'confirm' | 'deny' | 'finish' | 'remove' | 'lookup' | 'correction' | 'filler';
+  | 'weekday' | 'relday' | 'nextweek' | 'tareekh' | 'month' | 'confirm' | 'deny' | 'finish' | 'remove' | 'lookup' | 'correction' | 'filler';
 interface Phrase { words: string[]; kind: SpanKind; value: string }
 
 const PHRASES: Phrase[] = (() => {
@@ -66,6 +75,7 @@ const PHRASES: Phrase[] = (() => {
   Object.entries(RELATIVE_DAYS).forEach(([w, d]) => push([w], 'relday', String(d)));
   push(['agle hafte', 'next week', 'agla hafta', 'अगले हफ्ते', 'अगले हफ़्ते', 'अगले सप्ताह'], 'nextweek');
   push(['tareekh', 'tarikh', 'taareekh', 'date', 'तारीख', 'तारीख़', 'डेट'], 'tareekh');
+  MONTHS.forEach((names, m) => push(names, 'month', String(m)));
   push(CONFIRM_WORDS, 'confirm'); push(DENY_WORDS, 'deny'); push(FINISH_WORDS, 'finish');
   push(['actually','sorry','i mean','nope','nhi','सॉरी'], 'correction');
   push(REMOVE_WORDS, 'remove'); push(LOOKUP_WORDS, 'lookup'); push(FILLERS, 'filler');
@@ -73,7 +83,7 @@ const PHRASES: Phrase[] = (() => {
   return p.sort((a, b) => b.words.length - a.words.length);
 })();
 
-interface Span { kind: SpanKind | 'number' | 'phone' | 'word'; value: string; n?: number; weak?: boolean; requestKey?: keyof Requirements; i: number }
+interface Span { kind: SpanKind | 'number' | 'phone' | 'word'; value: string; n?: number; weak?: boolean; requestKey?: keyof Requirements; i: number; /** the words as spoken */ raw?: string }
 
 function spanify(toks: Tok[]): Span[] {
   const spans: Span[] = [];
@@ -90,7 +100,7 @@ function spanify(toks: Tok[]): Span[] {
       // “कमर का नाप” introduces a value. “प्रिया का नाप” asks for a customer.
       const describesField = matched.kind === 'lookup' && spans.at(-1)?.kind === 'field'
         && ['naap','नाप','measurement'].includes(matched.words.at(-1)!);
-      spans.push({kind:describesField ? 'filler' : matched.kind, value:matched.value, i});
+      spans.push({kind:describesField ? 'filler' : matched.kind, value:matched.value, i, raw:toks.slice(i, i + matched.words.length).map(t => t.t).join(' ')});
       i += matched.words.length;
       continue;
     }
@@ -99,7 +109,7 @@ function spanify(toks: Tok[]): Span[] {
   return spans;
 }
 
-const STOP_KINDS = new Set(['requestNote', 'requirement', 'field', 'garment', 'price', 'advance', 'delivery', 'phonekw', 'namekw', 'note', 'weekday', 'relday', 'nextweek', 'confirm', 'deny', 'finish', 'remove', 'lookup', 'correction']);
+const STOP_KINDS = new Set(['requestNote', 'requirement', 'field', 'garment', 'price', 'advance', 'delivery', 'phonekw', 'namekw', 'note', 'weekday', 'relday', 'nextweek', 'month', 'confirm', 'deny', 'finish', 'remove', 'lookup', 'correction']);
 const correctionFillers = new Set(['it','s','its','is','make','that','now','ab','thi','tha','थी','था','अब','यह','ये','तो','रखो','करो']);
 
 // Match style phrases before folding numbers: “three-quarter sleeves” describes a cut.
@@ -130,7 +140,7 @@ function orderSpans(words: string[]) {
     if (ambiguous || !direct || either || rejected) {
       spans.push({kind:'requestNote', value:words.slice(i,end).join(' '), i, requestKey:phrase?.key});
     } else {
-      spans.push({kind:'requirement',value:direct.key + ':' + direct.choice,i});
+      spans.push({kind:'requirement',value:direct.key + ':' + direct.choice,i,raw:words.slice(i,end).join(' ')});
     }
     start = end;
     i = end-1;
@@ -308,6 +318,18 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
         }
         break;
       }
+      case 'month': {
+        const v = prevNumber(k) >= 0 ? prevNumber(k) : nextNumber(k);
+        if (v < 0) break;
+        const day = spans[v].n!, month = Number(s.value);
+        if (!Number.isInteger(day) || day < 1 || day > 31) break;
+        used.add(v);
+        const d = new Date(today.getFullYear(), month, day);
+        if (d.getMonth() !== month) break;   // “31 फरवरी”
+        if (d < new Date(today.getFullYear(), today.getMonth(), today.getDate())) d.setFullYear(d.getFullYear() + 1);
+        res.delivery = isoDate(d);
+        break;
+      }
       case 'namekw': {
         const words: string[] = [];
         for (let m = k + 1; m < spans.length && words.length < 2 && spans[m].kind === 'word'; m++) words.push(spans[m].value);
@@ -315,8 +337,15 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
         break;
       }
       case 'note': {
+        // “डिज़ाइन बोट नेक, पीछे डोरी, बिना बाजू”: a design note runs on through style words like नेक / बाजू.
+        // It ends at a measurement with its value (“कमर 30”), a new garment, money, a date, or another command.
         const words: string[] = [];
-        for (let m = k + 1; m < spans.length && !STOP_KINDS.has(spans[m].kind); m++) words.push(spans[m].value);
+        for (let m = k + 1; m < spans.length; m++) {
+          const sp = spans[m];
+          if (sp.kind === 'field' && spans[m + 1]?.kind === 'number') break;
+          if (sp.kind !== 'field' && sp.kind !== 'requirement' && sp.kind !== 'requestNote' && sp.kind !== 'filler' && STOP_KINDS.has(sp.kind)) break;
+          words.push(sp.raw ?? sp.value);
+        }
         if (words.length) res.notes = words.join(' ');
         break;
       }

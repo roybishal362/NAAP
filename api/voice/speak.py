@@ -2,7 +2,10 @@
 POST {"text", "lang", "voice"?, "rate"?} -> audio/mpeg. No key, no account; text is never stored."""
 import asyncio
 import json
+import os
+import time
 from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlsplit
 
 import edge_tts
 
@@ -13,6 +16,35 @@ VOICES = {
 }
 DEFAULT = {"hi": "en-US-EmmaMultilingualNeural", "en": "en-IN-NeerjaNeural", "bn": "bn-IN-TanishaaNeural"}
 RATES = {"-10%", "+0%", "+5%", "+10%", "+15%"}
+PER_MINUTE = 40  # a fitting speaks a short sentence every few seconds at most
+HITS = {}
+
+
+def allowed_origin(headers):
+    """Only Naap's own pages may use the voice. Same rule as _guard.js: a fixed list (NAAP_PUBLIC_ORIGIN,
+    NAAP_ALLOWED_ORIGINS), plus this deployment's own Host on Vercel, which routes by Host."""
+    origin = headers.get("origin") or ""
+    host = urlsplit(origin).netloc
+    if not host:
+        return False
+    listed = [os.environ.get("NAAP_PUBLIC_ORIGIN", "")] + os.environ.get("NAAP_ALLOWED_ORIGINS", "").split(",")
+    if host in [urlsplit(o.strip()).netloc for o in listed if o.strip()]:
+        return True
+    return bool(os.environ.get("VERCEL")) and host == headers.get("host")
+
+
+def rate_limited(headers, now=None):
+    now = time.time() if now is None else now
+    ip = (headers.get("x-forwarded-for") or "").split(",")[0].strip() or headers.get("x-real-ip") or "unknown"
+    recent = [t for t in HITS.get(ip, []) if now - t < 60]
+    limited = len(recent) >= PER_MINUTE  # refused requests are not counted
+    if not limited:
+        recent.append(now)
+    HITS[ip] = recent
+    if len(HITS) > 5000:
+        for k in [k for k, v in HITS.items() if not v or now - v[-1] >= 60]:
+            del HITS[k]
+    return limited
 
 
 async def synthesize(text, voice, rate):
@@ -33,6 +65,10 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        if not allowed_origin(self.headers):
+            return self._status(403, "Forbidden")
+        if rate_limited(self.headers):
+            return self._status(429, "Too many requests")
         try:
             length = int(self.headers.get("content-length") or 0)
             if not 0 < length <= 8192:
@@ -54,6 +90,6 @@ class handler(BaseHTTPRequestHandler):
             return self._status(503, "Natural voice unavailable")
         self.send_response(200)
         self.send_header("Content-Type", "audio/mpeg")
-        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(audio)

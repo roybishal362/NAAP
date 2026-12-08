@@ -43,3 +43,13 @@ describe('Naap Check', () => {
     assert.equal(findIssue(d, changed, prev, new Set(['blouse.chest.38'])), undefined);
   });
 });
+
+it('“छाती 34 कमर 44” questions the waist, and the wording names the other measurement', () => {
+  const d = { items: [{ garment: 'blouse', measurements: { chest: 34, waist: 44 } }], active: 0 };
+  const i = findIssue(d as never, ['0.chest', '0.waist'], {}, new Set());
+  assert.equal(i?.key, 'waist');
+  assert.match(issuePrompt(i!, 'hi'), /छाती से काफ़ी अलग/);
+  const only = findIssue(d as never, ['0.chest'], {}, new Set());
+  assert.equal(only?.key, 'chest');
+  assert.match(issuePrompt(only!, 'hi'), /कमर से काफ़ी अलग/);
+});

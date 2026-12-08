@@ -1,5 +1,8 @@
 // Vercel: which voice features this deployment offers. Local Whisper and live captions need the Docker/desktop server.
+// `groq` means "cloud recognition is available" (Groq, or its Cloudflare Whisper backup); the name is kept for older pages.
+import { cloudflareConfigured } from './_cloudflare.js';
+
 export default function handler(_req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ groq: Boolean(process.env.GROQ_API_KEY?.trim()), voice: true, captions: { hi: false, en: false } });
+  res.status(200).json({ groq: Boolean(process.env.GROQ_API_KEY?.trim()) || cloudflareConfigured(), voice: true, captions: { hi: false, en: false } });
 }

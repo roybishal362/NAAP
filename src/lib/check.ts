@@ -17,7 +17,7 @@ export interface CheckIssue {
 export const DELTA_LIMIT = 1.5; // inches
 
 // Hindi grammatical gender of each measurement word, so Naap says "छाती 34 थी" but "कंधा 14 था".
-const FEMININE = new Set<FieldKey>(['chest', 'upper_chest', 'waist', 'length', 'bottom', 'thigh', 'wrist', 'calf', 'sleeve_round']);
+const FEMININE = new Set<FieldKey>(['chest', 'upper_chest', 'waist', 'length', 'bottom', 'thigh', 'wrist', 'calf', 'sleeve_round', 'back_width', 'inseam']);
 export const wasHi = (k: FieldKey) => (FEMININE.has(k) ? 'थी' : 'था');
 
 /** prev: the customer's latest measurements per garment (from past orders). */
@@ -38,7 +38,8 @@ export function findIssue(d: Draft, changed: string[], prev: Record<string, Meas
     if (p !== undefined && Math.abs(v - p) >= DELTA_LIMIT) return { item: idx, key: k, value: v, prev: p, kind: 'delta' };
     const m = item.measurements;
     if (k === 'waist' && m.chest !== undefined && v > m.chest + 6) return { item: idx, key: k, value: v, kind: 'proportion' };
-    if (k === 'chest' && m.waist !== undefined && m.waist > v + 6) return { item: idx, key: k, value: v, kind: 'proportion' };
+    // Said together (“छाती 34 कमर 82”), the odd one is the waist: question that one, not the chest.
+    if (k === 'chest' && m.waist !== undefined && m.waist > v + 6 && !changed.includes(`${idx}.waist`)) return { item: idx, key: k, value: v, kind: 'proportion' };
   }
   return undefined;
 }
@@ -52,9 +53,9 @@ export function issuePrompt(i: CheckIssue, lang: Lang, name?: string): string {
   if (lang === 'hi') {
     if (i.kind === 'delta') return `${name ? name + ' जी ' + (FEMININE.has(i.key) ? 'की ' : 'का ') : ''}${label} पिछली बार ${spokenNum(i.prev!, 'hi')} ${wasHi(i.key)}, अब ${spokenNum(i.value, 'hi')}। सही है?`;
     if (i.kind === 'range') return `${label} ${spokenNum(i.value, 'hi')}? ये थोड़ा अलग लग रहा है। सही है?`;
-    return `${label} ${spokenNum(i.value, 'hi')}, छाती से काफ़ी अलग है। सही है?`;
+    return `${label} ${spokenNum(i.value, 'hi')}, ${i.key === 'chest' ? 'कमर' : 'छाती'} से काफ़ी अलग है। सही है?`;
   }
   if (i.kind === 'delta') return `${label} was ${spokenNum(i.prev!, 'en')} last time, now ${spokenNum(i.value, 'en')}. Is that right?`;
   if (i.kind === 'range') return `${label} ${spokenNum(i.value, 'en')}? That looks unusual. Is it right?`;
-  return `${label} ${spokenNum(i.value, 'en')} is far from the chest. Is it right?`;
+  return `${label} ${spokenNum(i.value, 'en')} is far from the ${i.key === 'chest' ? 'waist' : 'chest'}. Is it right?`;
 }

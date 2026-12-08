@@ -2,10 +2,17 @@ services:
   naap:
     build: .
     ports:
-      - "3000:3000"
+      # Only this computer. To use Naap from other phones on the shop Wi-Fi, change to "3000:3000"
+      # and set NAAP_HOSTS to the name or address they use.
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./.voice-model:/app/.voice-model:ro
     environment:
+      HOST: 0.0.0.0
       # Optional. The app starts and works fully without it.
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Optional backup recognizer (Cloudflare Workers AI) when Groq is busy.
+      CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      CF_DAILY_MINUTES: ${CF_DAILY_MINUTES:-180}
     restart: unless-stopped
