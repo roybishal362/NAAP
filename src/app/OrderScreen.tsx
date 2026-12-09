@@ -489,7 +489,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         </div>
         <div className="flex items-center gap-3 px-5 pt-2">
           <div><b className="block text-lg font-bold leading-tight">{speaking ? (lang === 'hi' ? 'सुना रहा हूँ' : 'Reading back') : (lang === 'hi' ? 'आपकी पर्ची' : 'Your slip')}</b>
-            <span className="en block text-en-sub text-ink-2">{speaking ? 'Reading back' : 'Order slip'}</span></div>
+            {lang === 'hi' && <span className="en block text-en-sub text-ink-2">{speaking ? 'Reading back' : 'Order slip'}</span>}</div>
           <div className="flex-1"><TapeWave active={speaking} ghost /></div>
         </div>
 
