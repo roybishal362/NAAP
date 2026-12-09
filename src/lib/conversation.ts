@@ -6,14 +6,14 @@
 //  • Naap never talks over her. Only when she pauses does it read back what it heard since the last check:
 //    “छाती चौंतीस, कमर अट्ठाईस। लिख दूँ?”
 //  • “हाँ / ठीक / लिख दो” approves. “नहीं, तीस” fixes the last value read back. “कमर तीस” replaces just that one.
-//  • Carrying on with the next measurement counts as approval, so she is never made to answer twice.
+//  • Moving on approves an ordinary read-back. Corrected values stay pending for the tailor to confirm.
 //  • A value that looks wrong (far from last visit, unusual size, out of proportion) is asked about on its own.
-import { answerName, fittingPhrase, isNoise, type FittingContext } from './dictation.ts';
+import { answerName, fittingPhrase, isNoise, namedField, type FittingContext } from './dictation.ts';
 import { applyParse, type Draft } from './draft.ts';
 import { findIssue, issuePrompt, issueTag, type CheckIssue } from './check.ts';
-import type { Measurements, ParseResult } from './parse.ts';
+import { RANGES, type Measurements, type ParseResult } from './parse.ts';
 import type { FieldKey } from './vocab.ts';
-import { fieldLabel, spokenNum, type Lang } from './format.ts';
+import { askPair, fieldLabel, garmentFields, garmentLabel, spokenNum, type Lang } from './format.ts';
 
 export type Phase = 'listening' | 'review';
 export interface Heard { item: number; key: FieldKey; value: number; prev?: number }
@@ -40,6 +40,10 @@ export interface Step {
 const LOWER = new Set(['pant', 'pyjama', 'salwar', 'churidar', 'palazzo', 'lehenga', 'petticoat']);
 const QUESTION: Record<Lang, string[]> = { hi: ['लिख दूँ?', 'सही है?', 'लिख लूँ?'], en: ['Shall I write that?', 'Is that right?', 'Write it down?'] };
 export const NAME_QUESTION: Record<Lang, string> = { hi: 'किसका ऑर्डर है?', en: 'Whose order is this?' };
+function unusual(key: FieldKey, value: number) {
+  const [min,max] = RANGES[key];
+  return value < min || value > max;
+}
 const tag = (h: { item: number; key: FieldKey }) => `${h.item}.${h.key}`;
 
 export class Conversation {
@@ -56,6 +60,8 @@ export class Conversation {
   /** Naap Check answers ("garment.key.value") the tailor already confirmed. */
   readonly accepted = new Set<string>();
   prev: Record<string, Measurements> = {};
+  private otherIssues: CheckIssue[] = [];
+  private corrected = new Set<string>();
   private asks = 0;
   private idle = 0;
   private askedFor?: FieldKey;
@@ -63,6 +69,15 @@ export class Conversation {
   private nameAsked = false;
   nameOpen = false;
   /** What Naap said last. If the mic hears it back (speaker echo), it must not answer Naap's own question. */
+  private held: { item: number; garment?: string; value: number }[] = [];
+  private heldPrompted = false;
+  private fieldReplyExpected = false;
+  private clarification = '';
+  private awaitingGarment = false;
+  selectGarment() { this.awaitingGarment = false; }
+  proposal?: NonNullable<Step['proposal']> & { item: number };
+  private proposalSpoken = false;
+  private deferred: {item:number; garment?:string; key:FieldKey; value:number; before?:number; text:string}[] = [];
   lastSaid = '';
   lang: Lang;
   constructor(lang: Lang) { this.lang = lang; }
@@ -76,22 +91,164 @@ export class Conversation {
     const out: string[] = [];
     for (const h of list) {
       const v = d.items[h.item]?.measurements[h.key];
-      if (v === undefined) continue;
+      if (v === undefined || v !== h.value) continue;
+      this.corrected.delete(tag(h));
       this.approved.add(`${h.item}.${h.key}=${v}`);
       out.push(tag(h));
     }
     return out;
   }
 
+  get heldValue() { return this.held[0]?.value; }
+  heldFor(item: number) { return this.held[0]?.item === item ? this.heldValue : undefined; }
+
+  confirmIssue(d: Draft) {
+    const open = this.issue;
+    if (!open) return [];
+    this.nextIssue();
+    this.accepted.add(issueTag(d,open));
+    this.pending = this.pending.filter(p => tag(p) !== tag(open));
+    return this.approve(d,[open]);
+  }
+
+  nextIssue() {
+    this.issue = this.otherIssues.shift() ?? null;
+    this.issueSpoken = false;
+  }
+
+  dismissHeld() { this.held.shift(); this.heldPrompted = false; this.fieldReplyExpected = false; }
+  dismissProposal() { this.proposal = undefined; this.proposalSpoken = false; }
+
+  deferProposal(d: Draft) {
+    const p = this.proposal;
+    if (!p) return;
+    const item = d.items[p.item];
+    if (item) for (const it of p.result.items) {
+      for (const [key,value] of Object.entries(it.measurements)) {
+        if (value === undefined) continue;
+        this.deferred = this.deferred.filter(v => v.item !== p.item || v.key !== key);
+        this.deferred.push({item:p.item, garment:item.garment, key:key as FieldKey, value, before:item.measurements[key as FieldKey], text:p.text});
+      }
+    }
+    this.dismissProposal();
+  }
+
+  hasUnresolvedItem(item: number) {
+    return this.held.some(h => h.item === item) || this.proposal?.item === item || this.deferred.some(h => h.item === item);
+  }
+
+  private offer(d: Draft, step: Step, proposal: NonNullable<Step['proposal']>) {
+    this.deferProposal(d);
+    this.proposal = { ...proposal, item: d.active };
+    this.proposalSpoken = false;
+    step.proposal = this.proposal;
+    return step;
+  }
+
+  private heldQuestion(d: Draft) {
+    const h = this.held[0];
+    const garment = garmentLabel(d.items[h.item]?.garment, this.lang);
+    return this.lang === 'hi' ? (garment+' में '+spokenNum(h.value,'hi')+' इंच किसका नाप है?')
+      : (garment+', '+spokenNum(h.value,'en')+' inches. Which measurement?');
+  }
+
+  private proposalQuestion(d: Draft) {
+    const p = this.proposal!;
+    const values = p.result.items.flatMap(it => Object.entries(it.measurements).map(([k,v]) => fieldLabel(k as FieldKey,this.lang)+' '+spokenNum(v!,this.lang)));
+    return garmentLabel(d.items[p.item]?.garment,this.lang)+' · '+(values.join(', ') || p.text)+(this.lang === 'hi' ? '। यही लगाएँ?' : '. Apply that?');
+  }
+
+  private garmentQuestion() {
+    return this.lang === 'hi' ? 'किस कपड़े का नाप ले रहे हैं? कपड़े का नाम फिर बोलिए।' : 'Which garment are you measuring? Say its name again.';
+  }
+
+  reviewBlocker(d: Draft) {
+    if (this.awaitingGarment) return this.garmentQuestion();
+    if (this.deferred.length && this.proposal && !this.proposal.result.items.some(it => Object.keys(it.measurements).length)) this.dismissProposal();
+    if (!this.proposal) {
+      while (this.deferred.length) {
+        const candidate = this.deferred.shift()!;
+        const item = d.items[candidate.item];
+        if (!item || item.garment !== candidate.garment || item.measurements[candidate.key] !== candidate.before) continue;
+        this.suggest({...d,active:candidate.item},candidate.key,candidate.value,candidate.text);
+        break;
+      }
+    }
+    if (this.proposal?.result.items.some(it => Object.keys(it.measurements).length)) {
+      this.proposalSpoken = true;
+      return this.proposalQuestion(d);
+    }
+    // A number without a field or a conflicting value must be resolved before the full order is read.
+    if (this.held.length) { this.heldPrompted = true; this.fieldReplyExpected = true; return this.heldQuestion(d); }
+    if (this.issue) { this.issueSpoken = true; return issuePrompt(this.issue,this.lang,d.customerName); }
+    return '';
+  }
+
+  hearUncertain(text: string, draft: Draft): Step {
+    const step: Step = { draft, changed:[], mentioned:false, repeat:true };
+    if (this.awaitingGarment) return { ...step, say:this.garmentQuestion() };
+    const { result } = fittingPhrase(text,{ item:draft.active },true);
+    const it = result.items[0];
+    if (result.items.length === 1 && it && (!it.garment || it.garment === draft.items[draft.active]?.garment)
+      && Object.keys(it.measurements).length && !result.warnings.length && result.price === undefined && result.advance === undefined
+      && !result.removals.length && !result.notes && !result.delivery && !result.phone && !it.requirements) {
+      result.items = [{measurements:it.measurements}];
+      return this.offer(draft,step,{text,result});
+    }
+    return { ...step, say:this.lang === 'hi' ? 'आवाज़ साफ़ नहीं थी। एक बार फिर बोलिए।' : 'I missed that. Please say it again.' };
+  }
+
   /** Handle one recognized phrase. */
-  hear(text: string, draft: Draft, phase: Phase, hasName = Boolean(draft.customerName)): Step {
+  hear(text: string, draft: Draft, phase: Phase, hasName = Boolean(draft.customerName), fromAudio = false): Step {
     const d = draft;
     // Recognizer noise (“धन्यवाद”, “प्रस्तुति प्रस्तुति” for a silent or noisy clip) never touches the slip.
     if (isNoise(text) || this.isEcho(text)) return { draft: d, changed: [], mentioned: false, repeat: false };
     if (this.context.item !== d.active) this.context = { item: d.active };
-    const { result: r, next, measurementMentioned, repeatLast, unassignedValue, relative, relativeChange, proposal } = fittingPhrase(text, this.context, hasName);
+    const { result: r, next, measurementMentioned, repeatLast, unassignedValue, relative, relativeChange, proposal } = fittingPhrase(text, { ...this.context, pair: askPair(d.items[d.active] ?? { measurements: {} }, this.context.awaiting ? this.context.field : undefined) }, hasName);
     const step: Step = { draft: d, changed: [], mentioned: false, repeat: false };
-    if (proposal && phase !== 'review') { step.proposal = { text, result: proposal }; return step; }
+    this.clarification = '';
+    const skip = /^(?:skip(?: it)?|leave it|ignore(?: it)?|discard|rehne do|chhodo|रहने दो|छोड़ो|छोड़ दो)[.!। ]*$/iu.test(text.trim());
+    const namedGarment = r.items.some(it => it.garment);
+    const words = text.toLowerCase().trim().replace(/[.,!?।]+/gu,' ').trim();
+    const switchRequest = /^(?:switch to|back to)\s|\s(?:ka naap|की फिटिंग|का नाप)$/u.test(words)
+      || /^(?:now|next|ab|अब)\s+\S+$/u.test(words) && !measurementMentioned && !['confirm','deny','finish'].includes(r.intent);
+    if (phase === 'listening' && !namedGarment && (this.awaitingGarment || switchRequest)) {
+      if (skip) { this.selectGarment(); return { ...step, say:garmentLabel(d.items[d.active]?.garment,this.lang) }; }
+      this.awaitingGarment = true;
+      this.context = { item:d.active };
+      this.deferProposal(d);
+      return { ...step, say:this.garmentQuestion() };
+    }
+    if (namedGarment) this.selectGarment();
+    const fieldAnswer = namedField(text);
+    const held = this.held[0];
+    if (held && !this.proposal && phase === 'listening' && (held.item === d.active || this.heldPrompted)) {
+      if (fieldAnswer && this.fieldReplyExpected && d.items[held.item]?.garment === held.garment && (!held.garment || garmentFields(held.garment).includes(fieldAnswer))) {
+        this.dismissHeld();
+        const target = { ...d, active: held.item };
+        const result = fittingPhrase(fieldLabel(fieldAnswer,'en')+' '+held.value, { item: held.item }, true).result;
+        const reply = { ...step, mentioned:true };
+        return fromAudio ? this.applyAudio(target,result,phase,reply,text) : this.apply(target,result,phase,reply);
+      }
+      if (skip || this.fieldReplyExpected && this.heldPrompted && r.intent === 'deny') { this.dismissHeld(); return { ...step, mentioned: true, heardValue: this.heldValue }; }
+    }
+    if (held && (r.items.some(i=>i.garment || Object.keys(i.measurements).length) || r.price !== undefined || r.delivery)) {
+      this.fieldReplyExpected = false;
+    }
+    if (this.proposal) {
+      const offered = this.proposal;
+      if (phase === 'listening' && (offered.item === d.active || this.proposalSpoken) && (r.intent === 'confirm' || r.intent === 'deny' || skip)) {
+        // A yes to an earlier read-back must never accept an asynchronous suggestion she has not heard.
+        if (!this.proposalSpoken && !skip) return step;
+        this.dismissProposal();
+        if (r.intent === 'confirm') return this.acceptProposal(d, offered, phase);
+        this.heldPrompted = false;
+        this.fieldReplyExpected = false;
+        return step;
+      }
+      if (next || proposal || relative || r.items.some(it => it.garment || Object.keys(it.measurements).length) || r.intent === 'finish' && !offered.result.items.some(it => Object.keys(it.measurements).length)) this.deferProposal(d);
+    }
+    if (proposal && phase !== 'review') return this.offer(d, step, { text, result: proposal });
     if (relative && phase === 'listening') {
       // A change by an amount, on a value already on the slip (a repeat fit, or one taken earlier): proposed, never applied.
       const from = relativeChange && d.items[d.active]?.measurements[relativeChange.key];
@@ -99,8 +256,7 @@ export class Conversation {
       if (relativeChange && from !== undefined && to !== undefined && to > 0) {
         const result = structuredClone(r);
         result.items = [{ measurements: { [relativeChange.key]: to } }]; result.lastMeasurement = relativeChange.key; result.intent = 'order'; result.warnings = [];
-        step.proposal = { text, result, change: { item: d.active, key: relativeChange.key, from, to } };
-        return step;
+        return this.offer(d, step, { text, result, change: { item: d.active, key: relativeChange.key, from, to } });
       }
       step.say = this.lang === 'hi' ? 'पूरा नाप बोलिए, जैसे लंबाई उनतालीस' : 'Say the full measurement, like length thirty-nine';
       return step;
@@ -143,18 +299,28 @@ export class Conversation {
     // A measurement name waits for its value only for the next couple of phrases, not across unrelated talk.
     if (!relevant && this.context.awaiting && ++this.idle >= 2) { this.context = { item: d.active }; step.awaitingField = undefined; }
     if (relevant) this.idle = 0;
+    if (unassignedValue !== undefined && /^\s*\d+\.\d+\s*[।!]?\s*$/u.test(text) && !Number.isInteger(unassignedValue * 16)) {
+      // An unlabelled decimal between sixteenth-inch tape marks can be a damaged phrase. Ask for its name and value.
+      this.clarification = this.lang === 'hi' ? 'नाप का नाम और पूरी संख्या फिर बोलिए।' : 'Say the measurement name and full value again.';
+      return { ...step, repeat:true, heardValue:undefined };
+    }
+    if (unassignedValue !== undefined && unassignedValue > 0 && unassignedValue < 100) {
+      const value = { item: d.active, garment: d.items[d.active]?.garment, value: unassignedValue };
+      if (!this.held.some(h => h.item === value.item && h.value === value.value && h.garment === value.garment)) this.held.push(value);
+      this.context = { item: d.active };
+      this.fieldReplyExpected = true;
+      return { ...step, heardValue: this.heldValue };
+    }
+    if (step.repeat && !step.awaitingField) this.clarification = this.lang === 'hi'
+      ? 'नाप का नाम और आखिरी संख्या साथ बोलिए।' : 'Say the measurement name and its final value together.';
     if (!relevant || unassignedValue !== undefined) return step;
 
     // A Naap Check question is open: "haan" accepts, "nahi" reverts.
     if (phase !== 'review' && this.issue && (r.intent === 'confirm' || r.intent === 'deny')) {
       const open = this.issue;
-      this.issue = null;
-      if (r.intent === 'confirm') {
-        this.accepted.add(issueTag(d, open));
-        step.confirmed = this.approve(d, [open]);
-        this.pending = this.pending.filter(p => tag(p) !== tag(open));
-        return step;
-      }
+      if (r.intent === 'confirm') { step.confirmed = this.confirmIssue(d); return step; }
+      this.nextIssue();
+      this.fieldReplyExpected = false;
       step.draft = this.revert(d, open);
       step.changed = [tag(open)];
       step.say = this.lang === 'hi' ? `${fieldLabel(open.key, 'hi')} फिर से बोलिए` : `Say the ${fieldLabel(open.key, 'en').toLowerCase()} again`;
@@ -187,6 +353,8 @@ export class Conversation {
         return step;
       case 'finish':
         if (phase !== 'review') {
+          const blocker = this.reviewBlocker(d);
+          if (blocker) { step.say = blocker; return step; }
           this.pending = []; this.asked = null;
           const measured = d.items.some(i => i.garment || Object.keys(i.measurements).length);
           if (!d.customerName && measured && !this.nameAsked) {
@@ -202,15 +370,50 @@ export class Conversation {
         return step;
       case 'empty':
         return step;
-      default:
-        return this.apply(d, r, phase, step);
+      default: {
+        const applied = fromAudio ? this.applyAudio(d,r,phase,step,text) : this.apply(d,r,phase,step);
+        if (/(?:^|[\s,])(?:no|actually|sorry|nahi|nahin|नहीं|नही|गलत)(?:[\s,]|$)/iu.test(text))
+          for (const k of applied.changed) if (/^\d+\./.test(k) && !k.endsWith('.garment')) this.corrected.add(k);
+        return applied;
+      }
     }
   }
 
   /** The tailor tapped a proposal (“पूरी बाजू लगाएँ?”): apply what the question would have set, the normal way. */
-  acceptProposal(d: Draft, p: { result: ParseResult }, phase: Phase): Step {
+  acceptProposal(d: Draft, p: { result: ParseResult; item?: number }, phase: Phase): Step {
     const step: Step = { draft: d, changed: [], mentioned: true, repeat: false };
-    return this.apply(d, structuredClone(p.result), phase, step);
+    this.dismissProposal();
+    const item = p.item ?? d.active;
+    if (!d.items[item]) return step;
+    for (const it of p.result.items) for (const [key,value] of Object.entries(it.measurements)) {
+      if (value !== undefined && unusual(key as FieldKey,value)) this.accepted.add(issueTag(d,{item,key:key as FieldKey,value,kind:'range'}));
+    }
+    const result = this.apply({ ...d,active:item }, structuredClone(p.result), phase, step);
+    if (item !== d.active) { result.draft.active = d.active; this.context = {item:d.active}; }
+    if (this.held[0]?.item === item && result.changed.some(k => k.startsWith(item+'.') && result.draft.items[item].measurements[k.split('.')[1] as FieldKey] === this.heldValue)) this.dismissHeld();
+    return result;
+  }
+
+  private applyAudio(d: Draft, r: ParseResult, phase: Phase, step: Step, text: string) {
+    let garment = d.items[d.active]?.garment;
+    const checks: {garment?:string; key:FieldKey; value:number}[] = [];
+    for (const it of r.items) {
+      garment = it.garment ?? garment;
+      for (const [field,value] of Object.entries(it.measurements)) {
+        const spokenKey = field as FieldKey;
+        const key = spokenKey === 'neck' && garment && LOWER.has(garment) && it.measurements.hip === undefined ? 'hip' : spokenKey;
+        if (value === undefined || !unusual(key,value)) continue;
+        checks.push({garment,key,value});
+        delete it.measurements[spokenKey];
+      }
+    }
+    if (checks.length) r.lastMeasurement = Object.keys(r.items.at(-1)?.measurements ?? {}).at(-1) as FieldKey | undefined;
+    const applied = this.apply(d,r,phase,step);
+    for (const candidate of checks) {
+      const item = applied.draft.items[d.active]?.garment === candidate.garment ? d.active : applied.draft.items.findIndex(it => it.garment === candidate.garment);
+      if (item >= 0) this.suggest({...applied.draft,active:item},candidate.key,candidate.value,text);
+    }
+    return applied;
   }
 
   private apply(d: Draft, r: ParseResult, phase: Phase, step: Step): Step {
@@ -223,10 +426,14 @@ export class Conversation {
       }
     }
     const { draft: nd, changed } = applyParse(d, r);
+    if (this.context.item !== nd.active && !r.lastMeasurement) this.context = { item: nd.active };
     this.context.item = nd.active;
+    if (nd.active !== d.active && !r.lastMeasurement) step.say = garmentLabel(nd.items[nd.active]?.garment, this.lang);
     step.draft = nd; step.changed = changed;
     if (r.lastMeasurement) step.landed = nd.active + '.' + r.lastMeasurement;
     if (phase === 'review') step.action = 'reopen';
+    // applyParse clones its input even when a damaged phrase changed no order data.
+    if (!changed.length && !r.items.some(it => it.requirements)) step.draft = d;
     const values: Heard[] = changed.flatMap(c => {
       const [i, key] = c.split('.');
       const item = Number(i), value = nd.items[item]?.measurements[key as FieldKey];
@@ -237,10 +444,16 @@ export class Conversation {
       // Moving on to other measurements approves the open read-back, except anything she just changed.
       if (this.asked) {
         const changedTags = new Set(values.map(tag));
-        step.confirmed = this.approve(nd, this.asked.filter(a => !changedTags.has(tag(a))));
+        const untouched = this.asked.filter(a => !changedTags.has(tag(a)));
+        this.pending.push(...untouched.filter(a => this.corrected.has(tag(a))));
+        step.confirmed = this.approve(nd, untouched.filter(a => !this.corrected.has(tag(a))));
         this.asked = null;
       }
       for (const v of values) {
+        if (v.prev !== undefined && v.prev !== v.value) {
+          this.corrected.add(tag(v));
+          this.approved.delete(tag(v)+'='+v.value);
+        }
         const at = this.pending.findIndex(p => tag(p) === tag(v));
         if (at >= 0) this.pending[at] = { ...v, prev: this.pending[at].prev };   // a corrected value keeps its place
         else this.pending.push(v);
@@ -249,18 +462,40 @@ export class Conversation {
     // She said centimetres; Naap keeps inches. Say so, so “छब्बीस” in the read-back is not a surprise.
     if (values.length && r.warnings.includes('converted-cm'))
       step.say = this.lang === 'hi' ? 'सेंटीमीटर को इंच में बदलकर लिखा' : 'Converted centimetres to inches';
-    const found = findIssue(nd, changed, this.prev, this.accepted);
-    if (found) { this.issue = found; this.issueSpoken = false; }
-    else if (this.issue && changed.includes(tag(this.issue))) this.issue = null;
+    this.deferred = this.deferred.filter(v => !changed.includes(tag(v)));
+    const previousIssues = [this.issue,...this.otherIssues].filter((v):v is CheckIssue=>Boolean(v));
+    const remaining = previousIssues.filter(i=>!changed.includes(tag(i)));
+    const candidates = changed.map(k => findIssue(nd,[k],this.prev,this.accepted,changed)).filter((v):v is CheckIssue=>Boolean(v));
+    for (const candidate of candidates) {
+      if (!remaining.some(i=>tag(i)===tag(candidate))) remaining.push(candidate);
+    }
+    const nextIssue = remaining.shift() ?? null;
+    if (nextIssue !== this.issue) this.issueSpoken = false;
+    this.issue = nextIssue; this.otherIssues = remaining;
     return step;
+  }
+
+  /** A second recognizer or the optional verifier can suggest a reading. Only a tailor can accept it. */
+  suggest(d: Draft, key: FieldKey, value: number, text: string) {
+    const step: Step = { draft: d, changed: [], mentioned: true, repeat: false };
+    const result = fittingPhrase(fieldLabel(key,'en')+' '+value, { item: d.active }, true).result;
+    if (result.items[0]?.measurements[key] !== value) return step;
+    this.clarification = '';
+    return this.offer(d, step, { text, result });
+  }
+
+  playbackEcho(text: string) {
+    const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}.½¼¾]+/gu,' ').replace(/[.]+$/u,'').trim();
+    const phrase = words(text), prompt = words(this.lastSaid);
+    return Boolean(phrase && prompt && (' '+prompt+' ').includes(' '+phrase+' ')) || this.isEcho(text);
   }
 
   /** Three or more words that are almost all from Naap's last line: its own voice, picked up by the mic. */
   private isEcho(text: string) {
     const words = (t: string) => t.toLowerCase().replace(/[.,!?।:;"'()]+/gu, ' ').split(/\s+/).filter(Boolean).map(w => w.replace(/ँ/g, 'ं').replace(/़/g, ''));
-    const heard = words(text), said = new Set(words(this.lastSaid));
-    if (heard.length < 3 || !said.size) return false;
-    return heard.filter(w => said.has(w)).length / heard.length >= 0.8;
+    const heard = words(text), said = words(this.lastSaid);
+    if (heard.length < 3 || !said.length) return false;
+    return (' '+said.join(' ')+' ').includes(' '+heard.join(' ')+' ');
   }
 
   private revert(d: Draft, h: { item: number; key: FieldKey; prev?: number }) {
@@ -272,9 +507,26 @@ export class Conversation {
     return nd;
   }
 
+  private describe(d: Draft, list: Heard[]) {
+    return list.map((h,i) => {
+      const garment = d.items[h.item]?.garment;
+      const prefix = garment && (i === 0 || h.item !== list[i-1].item) ? garmentLabel(garment,this.lang)+' · ' : '';
+      return prefix + fieldLabel(h.key,this.lang)+' '+spokenNum(h.value,this.lang);
+    }).join(', ');
+  }
+
   /** Call when the tailor has paused. Returns what Naap should say, or null to stay silent. */
   prompt(d: Draft): string | null {
-    if (this.nameOpen) return null;
+    if (this.nameOpen || this.awaitingGarment) return null;
+    if (this.proposal) {
+      if (this.proposalSpoken) return null;
+      this.proposalSpoken = true;
+      return this.proposalQuestion(d);
+    }
+    if (this.held.length && !this.heldPrompted) {
+      this.heldPrompted = true; this.fieldReplyExpected = true; return this.heldQuestion(d);
+    }
+    if (this.clarification) { const text = this.clarification; this.clarification = ''; return text; }
     if (this.issue && !this.issueSpoken) {
       this.issueSpoken = true;
       if (this.issue.item === d.active) this.context = { item: this.issue.item, field: this.issue.key, awaiting: false };
@@ -297,21 +549,24 @@ export class Conversation {
     this.asked = list;
     const last = list.at(-1)!;
     if (last.item === d.active) this.context = { item: last.item, field: last.key, awaiting: false };
-    const said = list.map(p => `${fieldLabel(p.key, this.lang)} ${spokenNum(p.value, this.lang)}`).join(', ');
+    const said = this.describe(d, list);
     const q = QUESTION[this.lang][this.asks++ % QUESTION[this.lang].length];
     return this.lang === 'hi' ? `${said}। ${q}` : `${said}. ${q}`;
   }
 
   /** What prompt() would say at the next pause, without changing anything (used to fetch the voice early). */
   preview(d: Draft): string | null {
-    if (this.nameOpen) return null;
+    if (this.nameOpen || this.awaitingGarment) return null;
+    if (this.proposal) return this.proposalSpoken ? null : this.proposalQuestion(d);
+    if (this.held.length && !this.heldPrompted) return this.heldQuestion(d);
+    if (this.clarification) return this.clarification;
     if (this.issue && !this.issueSpoken) return issuePrompt(this.issue, this.lang, d.customerName);
     if (this.issue || this.asked || !this.pending.length) return null;
     const list = this.pending
       .map(p => ({ ...p, value: d.items[p.item]?.measurements[p.key] as number }))
       .filter(p => p.value !== undefined && !this.approved.has(`${p.item}.${p.key}=${p.value}`));
     if (!list.length) return null;
-    const said = list.map(p => `${fieldLabel(p.key, this.lang)} ${spokenNum(p.value, this.lang)}`).join(', ');
+    const said = this.describe(d, list);
     const q = QUESTION[this.lang][this.asks % QUESTION[this.lang].length];
     return this.lang === 'hi' ? `${said}। ${q}` : `${said}. ${q}`;
   }
@@ -328,7 +583,7 @@ export class Conversation {
   closeName() { this.nameOpen = false; }
 
   /** The final read-back replaces any open question. */
-  clearQuestions() { this.pending = []; this.asked = null; this.issue = null; }
+  clearQuestions() { this.otherIssues = []; this.dismissProposal(); this.clarification = ''; this.pending = []; this.asked = null; this.issue = null; }
 
   /** Keys on the active garment that were heard but not yet approved. */
   unchecked(d: Draft): FieldKey[] {

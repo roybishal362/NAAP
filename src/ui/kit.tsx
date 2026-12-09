@@ -6,6 +6,8 @@ import type { Order } from '../lib/db.ts';
 import type { Status } from '../lib/history.ts';
 import { balanceOf, dueText, garmentsLine, isLate, lateDays, track, waitingDays } from '../lib/orders.ts';
 import { I, type IconName } from './Icon.tsx';
+import { nm } from '../lib/names.ts';
+import { GarmentThumb } from '../app/GarmentFigure.tsx';
 
 export const tr = (lang: Lang) => (hi: string, en: string) => (lang === 'hi' ? hi : en);
 
@@ -47,7 +49,7 @@ export function OrderRow({ o, lang, onOpen, selected, detail }: { o: Order; lang
   return <button className={'row' + (selected ? ' sel' : '')} onClick={() => onOpen(o)} aria-current={selected || undefined}>
     <span className={'glyph ' + glyph}><I n={late ? 'alert' : STATUS_ICON[o.status]} s={20} /></span>
     <span className="body">
-      <span className="nm">{o.customerName}{o.homeName && <small>{o.homeName}</small>}</span>
+      <span className="nm">{nm(o.customerName, lang)}{o.homeName && <small>{nm(o.homeName, lang)}</small>}</span>
       <span className="sub">{garmentsLine(o, lang)}{detail !== 'none' && <> · {late ? <span className="late-t">{t(`${lateDays(o)} दिन लेट`, `${lateDays(o)} d late`)}</span> : dueText(o, lang)}</>}</span>
       <span className="meta"><StatusLine o={o} lang={lang} /></span>
     </span>
@@ -70,13 +72,19 @@ export const garmentName = garmentLabel;
 export function Sheet({ title, onClose, children, label }: { title: string; onClose: () => void; children: ReactNode; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', key);
-    ref.current?.querySelector<HTMLElement>('input, button, select, textarea')?.focus();
-    return () => removeEventListener('keydown', key);
-  }, [onClose]);
+    const opener = document.activeElement;
+    ref.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus(); };
+  }, []);
   return <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="sheet" role="dialog" aria-modal="true" aria-label={label ?? title} ref={ref}>
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={label ?? title} ref={ref} onKeyDown={e => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')).filter(el => el.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+      if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+    }}>
       <div className="grab" />
       <div className="hstack" style={{ marginBottom: 8 }}><h2 style={{ margin: 0, flex: 1 }}>{title}</h2>
         <button className="btn btn-quiet btn-sm" onClick={onClose} aria-label="Close"><I n="close" s={20} /></button></div>
@@ -113,3 +121,17 @@ export const relTime = (at: number, lang: Lang, now = Date.now()) => {
   if (days === 1) return (lang === 'hi' ? 'कल ' : 'Yesterday ') + time;
   return d.toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: lang === 'hi' ? 'long' : 'short' }) + ' · ' + time;
 };
+
+const AV = ['#F2C230', '#CFE3D6', '#D8DEF5', '#F3D0C8', '#E5D6F0', '#D9E8EC'];
+/** A round initials badge, colour picked from the name so the same person always looks the same. */
+export function Avatar({ name }: { name: string }) {
+  const ini = nm(name, 'en').trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? '').join('').toUpperCase();
+  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return <span className="avatar" style={{ background: AV[h % AV.length] }} aria-hidden="true">{ini || '·'}</span>;
+}
+export const Who = ({ name, lang }: { name: string; lang: Lang }) => <span className="who"><Avatar name={nm(name, lang)} /><b>{nm(name, lang)}</b></span>;
+/** The garments of an order as small pictures plus the usual "2 blouses + petticoat" line. */
+export function ItemsCell({ o, lang }: { o: Order; lang: Lang }) {
+  const seen = [...new Set(o.items.map((i) => i.garment).filter(Boolean))].slice(0, 2) as string[];
+  return <span className="thumbs">{seen.map((g) => <GarmentThumb key={g} garment={g} size={26} />)}<span>{garmentsLine(o, lang)}</span></span>;
+}

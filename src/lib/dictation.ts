@@ -1,15 +1,25 @@
 import { repairTranscript } from './asrFix.ts';
 import { foldNumbers } from './numbers.ts';
 import { normalize, parse } from './parse.ts';
-import { FIELDS, META, type FieldKey } from './vocab.ts';
+import { FIELDS, GARMENTS, META, type FieldKey } from './vocab.ts';
+import { myAlso, myWordsVersion } from './words.ts';
 
-export interface FittingContext { field?: FieldKey; awaiting?: boolean; item: number }
-const fieldWords = FIELDS.flatMap(f => f.syn.map(s => ({key:f.key, text:normalize(s)})))
-  .sort((a,b) => b.text.length - a.text.length);
+/** `pair` = the next measurements shown on screen, in order. A run of bare numbers ("28 15") fills them in that order. */
+export interface FittingContext { field?: FieldKey; awaiting?: boolean; item: number; pair?: FieldKey[] }
+let fieldWordCache: { key: FieldKey; text: string }[] | undefined; let fieldWordVersion = -1;
+/** Every spoken word for every measurement, this shop's own words included (longest first). */
+function fieldWords() {
+  if (!fieldWordCache || fieldWordVersion !== myWordsVersion()) {
+    fieldWordCache = [...FIELDS.flatMap(f => f.syn.map(s => ({key:f.key, text:normalize(s)}))), ...myAlso().flatMap(([key, ws]) => ws.map(w => ({key, text:normalize(w)})))]
+      .sort((a,b) => b.text.length - a.text.length);
+    fieldWordVersion = myWordsVersion();
+  }
+  return fieldWordCache;
+}
 // “नहीं, तीस” · “नहीं नहीं, तीस” · “नहीं जी, तीस” · “गलत है, तीस” · “अरे नहीं, तीस”
 const correction = /^(?:(?:अरे|ओह|are|arre|oh)\s+)?(?:(?:no|nope|sorry|actually|i mean|nahi|nahin|nhi|galat|wrong|नहीं|नही|सॉरी|नै|गलत|ग़लत)(?:\s+(?:है|हैं|जी|ji|hai|भाई|बहन))?\s+)+/u;
 const smallWords = new Set(['it','is','s','its','make','that','inches','inch','please','actually','now','ab','अब','रखो','रखना','यह','ये','वो','तो','इंचे','इंचेस','है','हैं','इंच','होगा','करो','कर','दो','hai','inch','karo']);
-function standaloneNumber(text: string) {
+export function standaloneNumber(text: string) {
   const tokens = foldNumbers(text.split(' '));
   const nums = tokens.filter(t => t.n !== undefined && !t.weak);
   // “45 45”: a tailor often repeats the value while reading the tape.
@@ -17,14 +27,47 @@ function standaloneNumber(text: string) {
   return nums[0].n;
 }
 
+/** Two or more different bare numbers ("28 15", "28 and 15"): the values for the fields Naap is asking for. */
+export function standaloneRun(text: string) {
+  const tokens = foldNumbers(text.split(' '));
+  const nums = tokens.filter(t => t.n !== undefined && !t.weak);
+  if (nums.length < 2 || new Set(nums.map(t => t.n)).size < 2) return;
+  if (tokens.some(t => !nums.includes(t) && !smallWords.has(t.t) && !['aur','and','और','phir','फिर','then','or'].includes(t.t))) return;
+  if (tokens.some(t => ['or'].includes(t.t))) return;
+  return nums.map(t => t.n!);
+}
+
+const garmentNames = new Set(GARMENTS.flatMap(g => g.syn.map(normalize)));
+
+/** A split field may be carried forward only when the whole introduction identifies that field. */
+export function namedField(raw: string) {
+  const field = normalize(raw).replace(/^(?:(?:the|now|next|ab|अब|अगला|पहले)\s+)+/u, '')
+    .replace(/(?:\s+(?:is|measures|measurement|size|ki|ka|ke|hai|naap|का|की|के|नाप|है|हैं|साइज|माप))+$/u, '');
+  return fieldWords().find(f => f.text === field)?.key;
+}
+
 /** Context belongs to one garment. Unlabelled numbers need either a pending field or an explicit correction. */
 export function fittingPhrase(raw: string, context: FittingContext, hasName: boolean) {
   let text = repairTranscript(raw);
+  // A split Hindi half-marker can otherwise silently turn a half inch into a whole inch.
+  const unclearHalf = /(?:^|\s)सार है (?=\d|[ऀ-ॿ]+)/u.test(text) && fieldWords().some(f => text.startsWith(f.text+' सार है '));
+  if (unclearHalf) text = text.replace(' सार है ', ' साढे ');
+  const switchName = text.replace(/^(?:(?:ab|अब|now|next|switch to|back to|अब वापस)\s+)+/u, '').replace(/\s+(?:ka naap|ki naap|का नाप|की नाप|की फिटिंग|measurements?)$/u, '');
+  if (garmentNames.has(switchName)) text = switchName;
+  else if (switchName === 'blazor' && switchName !== text) text = 'blazer';
+  text = text.replace(/^(ho gaya|हो गया|done|all done)\s+(?:suna do|सुना दो|सुनाओ|read (?:it )?back)$/u, '$1');
   // In a measurement phrase, English recognizers commonly spell “waist” as “waste”.
-  if (text.startsWith('waste ') && standaloneNumber(text.slice(6)) !== undefined) text = 'waist '+text.slice(6);
+  const waist = text.replace(correction,'');
+  if (waist.startsWith('waste ') && standaloneNumber(waist.slice(6)) !== undefined) text = text.replace(/\bwaste\b/u,'waist');
   if (context.field && (context.awaiting || correction.test(text))) {
     const n = standaloneNumber(text.replace(correction,''));
-    if (n !== undefined) text = fieldWords.find(f => f.key === context.field)!.text + ' ' + n;
+    if (n !== undefined) text = fieldWords().find(f => f.key === context.field)!.text + ' ' + n;
+  }
+  // Naap shows two measurements to take. "28 15" or "28 and 15" fills them in the order shown, so nobody has to repeat the names.
+  // While Naap waits for one field, the pair shown starts with that field: a single number goes to it (above), a run fills the pair.
+  if (context.pair && context.pair.length > 1 && (!(context.field && context.awaiting) || context.pair[0] === context.field)) {
+    const run = standaloneRun(text.replace(correction,''));
+    if (run && run.length <= context.pair.length) text = run.map((n, i) => fieldWords().find(f => f.key === context.pair![i])!.text + ' ' + n).join(' ');
   }
   const repeatLast = /^(?:what did you hear|repeat (?:that|last measurement|the last measurement)|kitna likha|naap dohrao|कितना लिखा|कितना लिखा है|नाप दोहराओ|नाप दोहराना|फिर से बताओ)$/u.test(text);
   // ASR can end a phrase midway through “the chest is …” or “कमर का नाप है …”.
@@ -32,11 +75,11 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   // “बिना बाजू” (sleeveless) or a design note naming a part (“बोट नेक”) is not a measurement waiting for its value.
   const styleEnding = /(?:^|\s)(?:बिना|bina|no|without|बगैर|बगेर)\s+\S+$/u.test(fieldEnding)
     || META.note.some(term => (' '+text+' ').includes(' '+normalize(term)+' '));
-  const ending = styleEnding ? undefined : fieldWords.find(f => fieldEnding === f.text || fieldEnding.endsWith(' '+f.text));
+  const ending = styleEnding ? undefined : fieldWords().find(f => fieldEnding === f.text || fieldEnding.endsWith(' '+f.text));
   const result = parse(text);
   const words = text.split(' ');
   const hasNumber = foldNumbers(words).some(t=>t.n !== undefined && !t.weak);
-  const hasField = fieldWords.some(f=>(' '+text+' ').includes(' '+f.text+' '));
+  const hasField = fieldWords().some(f=>(' '+text+' ').includes(' '+f.text+' '));
   const hasCorrection = correction.test(text);
   // An isolated weekday in background conversation is insufficient to schedule a delivery.
   if (result.delivery && !result.items.some(i=>i.garment) && !META.delivery.some(term=>(' '+text+' ').includes(' '+normalize(term)+' ')) && words.length>2)
@@ -89,7 +132,7 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
     for (const it of result.items) for (const [k, v] of Object.entries(it.measurements)) if (v !== undefined) { it.measurements[k as FieldKey] = Math.round(v / 2.54 * 4) / 4; result.warnings.push('converted-cm'); }
   // “कमर आधा इंच ढीली”: half an inch has no digit, so it is found here (one field named, a clear direction).
   const halfInch = /(?:^|\s)(?:आधा|आधी|aadha|adha|half|आधे)\s+(?:इंच|inch|inches)(?:\s|$)/u.test(text) && !result.items.some(i => Object.values(i.measurements).some(v => v !== undefined));
-  const halfField = halfInch ? fieldWords.find(f => (' ' + text + ' ').includes(' ' + f.text + ' '))?.key : undefined;
+  const halfField = halfInch ? fieldWords().find(f => (' ' + text + ' ').includes(' ' + f.text + ' '))?.key : undefined;
   const relative = /(?:^|\s)(?:छोटी|छोटा|छोटे|बड़ी|बड़ा|बडी|बडा|गहरा|गहरी|ऊंचा|ऊंची|chhota|chhoti|bada|badi|gehra|shorter|longer|deeper|बढ़ा|बढ़ाओ|बढ़ाना|बढा|बढ़ाओ|घटा|घटाओ|घटाना|कम|ज़्यादा|ज्यादा|ढीला|ढीली|टाइट|badha|badhao|ghata|ghatao|kam|zyada|jyada|dheela|tight|loose|increase|decrease|reduce|less|more)(?:\s|$)/u.test(text)
     && (result.items.some(i => Object.values(i.measurements).some(v => v !== undefined && v < 6)) || halfField !== undefined);
   // “बाजू दो इंच छोटी”, “कमर आधा इंच ढीली”: a change BY an amount. Never written as the value itself; the conversation
@@ -106,7 +149,7 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   // A question (“would full sleeves cost more?”, “कमर तीस कर दें क्या”) is not a decision: nothing is written.
   // What it would have changed is kept as a proposal the tailor can apply with one tap.
   let proposal: typeof result | undefined;
-  if (isQuestion(raw, text) && hasDecision(result)) {
+  if ((isQuestion(raw, text) || unclearHalf && result.lastMeasurement) && hasDecision(result)) {
     proposal = structuredClone(result);
     result.items = [{ measurements: {} }]; delete result.lastMeasurement; result.warnings = [];
     delete result.price; delete result.advance; delete result.delivery; delete result.notes;
@@ -119,7 +162,10 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
     if (result.intent === 'empty') result.intent = 'order';
   }
   const field = result.lastMeasurement;
-  const tail = ending && result.items.at(-1)?.measurements[ending.key] === undefined ? ending : undefined;
+  const hasWrittenField = result.items.some(i => Object.keys(i.measurements).length > 0);
+  const tail = ending && result.items.at(-1)?.measurements[ending.key] === undefined
+    && (namedField(raw) === ending.key || hasWrittenField || (result.items.some(i => i.garment) && !hasNumber && fieldWords().filter(f => (' '+fieldEnding+' ').includes(' '+f.text+' ')).every(f => f.key === ending.key)))
+    ? ending : undefined;
   let next = tail ? {field:tail.key,awaiting:true} : field ? {field,awaiting:false} : undefined;
   if (result.warnings.includes('unassigned-number') && !tail) next = undefined;
   const unassignedValue = !next && result.warnings.includes('unassigned-number') ? standaloneNumber(text.replace(correction,'')) : undefined;
@@ -160,7 +206,7 @@ export function answerName(raw: string): string | undefined {
   const r = parse(kept.join(' '));
   const hasData = r.items.some(i => i.garment || i.requirements || Object.keys(i.measurements).length) || r.price !== undefined || r.advance !== undefined || r.delivery || r.phone || r.notes;
   if (hasData || r.intent !== 'order' || r.warnings.length) return;
-  if (kept.some(w => fieldWords.some(f => f.text === w))) return;
+  if (kept.some(w => fieldWords().some(f => f.text === w))) return;
   if (!r.name) return;
   return kept.map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 }

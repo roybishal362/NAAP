@@ -165,7 +165,8 @@ export function repairTranscript(text: string): string {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i], next = tokens[i + 1];
     // Common mishearings, accepted only directly before a measurement value.
-    if (t === 'आज' && next === 'तीन' && (isNumber(tokens[i + 2]) || tokens[i + 2] in PREFIX)) { out.push('आस्तीन'); i++; continue; }
+    if ((t === 'आज' || t === 'आस') && next === 'तीन' && (isNumber(tokens[i + 2]) || tokens[i + 2] in PREFIX)) { out.push('आस्तीन'); i++; continue; }
+    if (t === 'आर' && next === 'महोल' && (tokens[i+2] === 'का' || isNumber(tokens[i+2]))) { out.push('आर्महोल'); i++; continue; }
     // पाँच is often heard as पानी / पांस, but only a measurement name directly before makes that reading safe.
     const afterField = fieldWordSet.has(out.at(-1) ?? '') || out.at(-1) === 'नाप';
     if ((t === 'पानी' || t === 'पांस') && afterField) { out.push('पांच'); continue; }

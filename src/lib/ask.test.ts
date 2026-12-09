@@ -68,7 +68,7 @@ describe('Naap से पूछें: rules', () => {
     assert.match(due.text, /आज 2 डिलीवरी: प्रिया, रिंकी/);
     assert.equal(due.filter, 'due');
     const late = answer({ kind: 'list', which: 'late' }, BOOK, 'en', NOW);
-    assert.match(late.text, /1 late: बबीता \(3 d\)/);
+    assert.match(late.text, /1 late: Babita \(3 d\)/);
     assert.match(answer({ kind: 'balance', name: 'प्रिया' }, BOOK, 'hi', NOW).text, /प्रिया का ₹600 बाकी है/);
     assert.match(answer({ kind: 'money', which: 'today' }, BOOK, 'en', NOW).text, /₹200 came in today/);
   });
@@ -104,4 +104,15 @@ describe('Naap से पूछें: rules', () => {
   ${q} → ${g} (want ${w})`).join(''));
     assert.ok(HELDOUT.length - misses.length >= HELDOUT.length * 0.8, 'at least 80% on unseen phrasings');
   });
+});
+
+it('recognizes garment names next to punctuation and never substitutes another garment for a missing one', () => {
+  assert.equal(garmentIn('What did Priya choose for her kurti?'), 'kurti');
+  assert.equal(garmentIn('कुर्ती।'), 'kurti');
+  const order = o({ customerName: 'Priya', items: [{ garment: 'blouse', measurements: {} }] });
+  const intent = understand('What did Priya choose for her kurti?', [order]);
+  assert.deepEqual(intent, { kind: 'choices', name: 'Priya', garment: 'kurti' });
+  const result = answer({ kind: 'set', name: 'Priya', garment: 'kurti', status: 'ready' }, [order], 'en');
+  assert.match(result.text, /No matching garment/);
+  assert.equal(result.proposal, undefined);
 });

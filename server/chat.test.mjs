@@ -2,6 +2,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
+import { whisperReading } from '../api/voice/transcribe.js';
 import chat from '../api/ai/chat.js';
 import { resetRateLimits } from '../api/voice/_guard.js';
 
@@ -60,4 +61,35 @@ it('one address is limited to 12 questions a minute', async () => {
     assert.deepEqual(codes.slice(0, 12), Array(12).fill(200));
     assert.equal(codes[12], 429);
   } finally { globalThis.fetch = realFetch; delete process.env.GROQ_API_KEY; resetRateLimits(); }
+});
+
+it('marks weak Whisper segments without changing a clean transcript', () => {
+  const text = 'waist 30';
+  assert.deepEqual(whisperReading({text,segments:[{avg_logprob:-0.25,no_speech_prob:0.02}]}), {text,engine:'groq'});
+  assert.equal(whisperReading({text,segments:[{avg_logprob:-1.2}]}).uncertain,true);
+  assert.equal(whisperReading({text,segments:[{no_speech_prob:0.8}]}).uncertain,true);
+});
+
+it('fitting verification passes only the utterance and allowed field keys, and returns only quoted evidence', async () => {
+  resetRateLimits();
+  const realFetch = globalThis.fetch, oldKey = process.env.GROQ_API_KEY;
+  const request = {task:'verify-fitting',q:'arm hole 17',fields:['armhole'],book:[{customer:'private'}]};
+  const candidate = {field:'armhole',fieldWords:'arm hole',valueWords:'17'};
+  let result = {...candidate,value:99};
+  try {
+    process.env.GROQ_API_KEY = 'fixture';
+    globalThis.fetch = async (_url,init) => {
+      const {messages} = JSON.parse(init.body);
+      assert.deepEqual(JSON.parse(messages[1].content), {transcript:request.q,fields:request.fields});
+      return Response.json({choices:[{message:{content:JSON.stringify({candidate:result})}}]});
+    };
+    assert.deepEqual((await call(request)).payload,{candidate});
+    result = {...result,field:'waist'};
+    assert.deepEqual((await call(request)).payload,{candidate:null});
+    assert.equal((await call({...request,fields:[]})).code,400);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (oldKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = oldKey;
+    resetRateLimits();
+  }
 });

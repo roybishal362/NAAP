@@ -3,6 +3,13 @@
 import { allowedOrigin, overBudget, rateLimited } from './_guard.js';
 import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from './_cloudflare.js';
 
+// These segment-level signals flag uncertain audio for a spoken check. They are not a word accuracy score.
+export function whisperReading(result) {
+  const uncertain = Array.isArray(result.segments) && result.segments.some(s =>
+    Number.isFinite(s.avg_logprob) && s.avg_logprob < -1 || Number.isFinite(s.no_speech_prob) && s.no_speech_prob >= 0.65);
+  return { text: result.text, engine: 'groq', ...(uncertain && { uncertain: true }) };
+}
+
 const LIMIT = 1024 * 1024;
 // One tailor sends a phrase every 4–6 s (about 12 a minute); 30 leaves room for quick corrections.
 const PER_MINUTE = 20;
@@ -41,6 +48,7 @@ export default async function handler(req, res) {
     form.set('model', 'whisper-large-v3');
     form.set('language', lang);
     form.set('temperature', '0');
+    form.set('response_format', 'verbose_json');
     // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
     try {
       const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -48,7 +56,7 @@ export default async function handler(req, res) {
       });
       if (remote.ok) {
         const result = await remote.json();
-        if (typeof result.text === 'string') return res.status(200).json({ text: result.text, engine: 'groq' });
+        if (typeof result.text === 'string') return res.status(200).json(whisperReading(result));
       } else if (remote.status === 429) wait = remote.headers.get('retry-after');
       groqBusy = true;
     } catch { groqBusy = true; }

@@ -5,13 +5,15 @@
 .catalogue-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(235px,100%),1fr)); gap: 16px; }
 .design-card { overflow: hidden; text-align: left; }
 .design-card > img, .design-placeholder { width: 100%; aspect-ratio: 4/3; object-fit: cover; }
-.design-placeholder { display: grid; place-items: center; color: #9d8657; background: repeating-linear-gradient(45deg,#e6e7db 0 1px,transparent 1px 7px),#f0f0e6; }
+.design-placeholder { display: grid; place-items: center; color: #826438; background: radial-gradient(ellipse at 50% 45%, #fbf9f4 0 38%, transparent 70%), repeating-linear-gradient(45deg, rgba(36,37,41,.045) 0 1px, transparent 1px 8px), #f1ece1; }
+.design-placeholder .gf-sketch { height: 84%; width: auto; max-width: 80%; filter: drop-shadow(0 6px 10px rgba(36,37,41,.08)); }
 .design-caption { padding: 16px; }
 .design-caption small, .design-spec > small { font-size: 13px; color: var(--muted); }
 .design-caption h2, .design-spec h2 { font: 500 26px/1.25 var(--display); margin: 6px 0 12px; overflow-wrap: anywhere; }
 .design-caption > div { display: flex; align-items: center; justify-content: space-between; }
 .design-spread { display: grid; overflow: hidden; }
-.design-portrait { width: 100%; max-height: 65dvh; object-fit: contain; background: #e9e8de; align-self: start; }
+.design-portrait { width: 100%; max-height: 65dvh; object-fit: contain; background: #efeae0; align-self: start; }
+div.design-portrait { aspect-ratio: 4/3; min-height: 260px; }
 .design-spec { padding: clamp(16px,3vw,40px); }
 .design-spec > p { white-space: pre-line; color: var(--muted); margin-bottom: 16px; overflow-wrap: anywhere; }
 .design-spec .action-line { margin-top: 16px; }

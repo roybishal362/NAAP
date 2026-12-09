@@ -1,16 +1,31 @@
+import { isAgreed, decisionLine } from './history.ts';
 import { billTotals, materialAmount, money, type Charges, type Studio } from './billing.ts';
 import { requirementLines } from './requirements.ts';
 import { FIELDS, GARMENTS, type FieldKey } from './vocab.ts';
 import type { Item } from './parse.ts';
+import { myLabel } from './words.ts';
 
 export type Lang = 'hi' | 'en';
 
 const FIELD = Object.fromEntries(FIELDS.map((f) => [f.key, f])) as Record<FieldKey, (typeof FIELDS)[number]>;
 const GARMENT = Object.fromEntries(GARMENTS.map((g) => [g.key, g]));
 
-export const fieldLabel = (k: FieldKey, lang: Lang) => (lang === 'hi' ? FIELD[k].hi : FIELD[k].en);
+export const fieldLabel = (k: FieldKey, lang: Lang) => myLabel(k, lang) ?? (lang === 'hi' ? FIELD[k].hi : FIELD[k].en);
 export const garmentLabel = (k: string | undefined, lang: Lang) => (k && GARMENT[k] ? (lang === 'hi' ? GARMENT[k].hi : GARMENT[k].en) : lang === 'hi' ? 'कपड़ा' : 'Garment');
 export const garmentFields = (k?: string): FieldKey[] => (k && GARMENT[k] ? GARMENT[k].fields : []);
+/** "1 order", "3 orders": English count words that agree with the number. */
+export const many = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`;
+export const COMMON_FIELDS: FieldKey[] = ['chest', 'waist', 'shoulder', 'length'];
+/** The next measurements to take, in the order the garment usually needs them: Naap asks for two at once, so a tailor can say
+ *  "waist 28, shoulder 15", "28 and 15" or "28 15" and the numbers land on the two fields shown. */
+export const askNext = (item: { garment?: string; measurements: Partial<Record<FieldKey, number>> }, n = 2): FieldKey[] =>
+  (item.garment ? garmentFields(item.garment) : COMMON_FIELDS).filter((k) => item.measurements[k] === undefined).slice(0, n);
+/** The two measurements shown to take next: the one Naap just asked for (if still empty) and the one after it.
+ *  The screen and the listener both use this, so "40, 14" always fills exactly the two fields on screen. */
+export const askPair = (item: { garment?: string; measurements: Partial<Record<FieldKey, number>> }, awaiting?: FieldKey): FieldKey[] =>
+  awaiting && item.measurements[awaiting] === undefined
+    ? [awaiting, ...askNext({ garment: item.garment, measurements: { ...item.measurements, [awaiting]: 0 } }, 1)]
+    : askNext(item, 2);
 
 /** 34.5 → "34½", 12.25 → "12¼", 12.75 → "12¾" — how tailors write it. */
 export function fmtNum(v: number): string {
@@ -73,7 +88,8 @@ export function readback(o: OrderLike, lang: Lang): string {
   const lines: string[] = [];
   o.items.forEach((it, i) => {
     const ms = Object.entries(it.measurements).map(([k, v]) => `${fieldLabel(k as FieldKey, lang)} ${spokenNum(v as number, lang)}`);
-    const extras = [...(it.catalogueTitle ? [it.catalogueTitle] : []), ...(it.design ? [it.design] : []), ...requirementLines(it.requirements, lang)];
+    const extras = [...(it.catalogueTitle ? [it.catalogueTitle] : []), ...(it.design ? [it.design] : []), ...requirementLines(it.requirements, lang), ...(it.referenceDetail ? [it.referenceDetail] : []),
+      ...(it.decisions ?? []).filter(n => n.kind === 'question').map(n => decisionLine(n,lang))];
     const garment = garmentLabel(it.garment, lang);
     const whose = i === 0 && honorific
       ? (hi ? `${honorific} ${FEMININE_GARMENTS.has(it.garment ?? '') ? 'की' : 'का'} ${garment}` : `${honorific}'s ${garment.toLowerCase()}`)
@@ -107,6 +123,11 @@ export function receiptText(o: OrderLike, shop: string, orderNo: string): string
     requirementLines(it.requirements,'en').forEach((line,i) => L.push(hindi[i] === line ? line : hindi[i] + ' / ' + line));
     if (it.design) L.push(`डिज़ाइन / Design: ${it.design}`);
     for (const [k, v] of Object.entries(it.measurements)) L.push(`• ${fieldLabel(k as FieldKey, 'hi')} (${fieldLabel(k as FieldKey, 'en')}): ${fmtNum(v as number)}"`);
+    if (it.referenceDetail) L.push(it.referenceDetail);
+    for (const note of it.decisions ?? []) {
+      if (note.kind !== 'question') continue;
+      L.push(isAgreed(note) ? decisionLine(note, 'en') : 'पूछना बाकी / ' + decisionLine(note, 'en'));
+    }
   }
   L.push('');
   if (o.orderedOn) L.push(`ऑर्डर लिया / Booked on: ${fmtDate(o.orderedOn, 'hi')}`);

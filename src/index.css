@@ -1,5 +1,6 @@
 @import "@fontsource-variable/anek-devanagari/wdth.css";
 @import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource/baskervville/latin-400.css";
 @import "tailwindcss";
 @import "./studio.css";
 
@@ -7,15 +8,15 @@
    Tape yellow is the ground, black ticks are the rhythm, the red mark is the cursor.
    Listening turns the screen ink-black; confirming turns it tape-yellow — readable from arm's length. */
 @theme {
-  --color-tape: #F2C230;
+  --color-tape: #d9c394;
   --color-tape-deep: #E2B323;
-  --color-tape-soft: #FBEFC4;
-  --color-ink: #1A1917;
+  --color-tape-soft: #f1eadc;
+  --color-ink: #242529;
   --color-ink-2: #45413A;
   --color-ink-3: #6A655B;
   --color-ink-line: #3A3833;
   --color-ink-soft: #CFC8BB;
-  --color-paper: #F6F4EF;
+  --color-paper: #f8f6f0;
   --color-paper-2: #EFEBE3;
   --color-sheet: #FFFFFF;
   --color-rule: #E2DDD3;

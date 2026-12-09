@@ -4,9 +4,10 @@ import {
   FIELDS, GARMENTS, WEEKDAYS, META, RELATIVE_DAYS, CONFIRM_WORDS, DENY_WORDS, FINISH_WORDS,
   REMOVE_WORDS, LOOKUP_WORDS, FILLERS, type FieldKey,
 } from './vocab.ts';
+import { getMyWords, myAlso, myWordsVersion } from './words.ts';
 
 export type Measurements = Partial<Record<FieldKey, number>>;
-export interface Item { garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
+export interface Item { decisions?: import('./decisions.ts').GarmentDecision[]; referencePhotoId?: string; referenceDetail?: string; garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
 export type Intent = 'order' | 'confirm' | 'deny' | 'finish' | 'lookup' | 'remove' | 'empty';
 
 export interface ParseResult {
@@ -29,7 +30,7 @@ export const RANGES: Record<FieldKey, [number, number]> = {
   chest: [16, 70], upper_chest: [16, 70], waist: [14, 70], hip: [16, 80], shoulder: [8, 26], length: [6, 72],
   sleeve_length: [2, 36], sleeve_round: [5, 26], armhole: [8, 32], neck_front: [1, 16], neck_back: [1, 16], neck: [8, 26],
   bottom: [4, 34], thigh: [10, 44], knee: [8, 32], calf: [6, 26], wrist: [4, 14], point: [4, 16], collar: [10, 24],
-  stomach: [20, 70], back_width: [10, 24], cuff: [6, 14], inseam: [18, 40], rise: [7, 16],
+  stomach: [20, 70], back_width: [10, 24], cuff: [6, 14], inseam: [18, 40], rise: [7, 16], half_length: [4, 40],
 };
 
 export function normalize(text: string): string {
@@ -64,10 +65,30 @@ type SpanKind = 'requestNote' | 'requirement' | 'field' | 'garment' | 'price' | 
   | 'weekday' | 'relday' | 'nextweek' | 'tareekh' | 'month' | 'confirm' | 'deny' | 'finish' | 'remove' | 'lookup' | 'correction' | 'filler';
 interface Phrase { words: string[]; kind: SpanKind; value: string }
 
-const PHRASES: Phrase[] = (() => {
+/**
+ * Latin spellings vary from tailor to tailor and from recognizer to recognizer: chhati / chati / chaati, baju / bazu / baaju,
+ * theek / thik, poori / puri. Words are compared after folding the usual variants together, on both sides, so one
+ * entry in the list covers all its spellings.
+ */
+const foldCache = new Map<string, string>();
+export function fold(t: string): string {
+  if (!/^[a-z]+$/.test(t)) return t;
+  let r = foldCache.get(t);
+  if (r === undefined) {
+    r = t.replace(/chh/g, 'ch').replace(/ph/g, 'f').replace(/z/g, 'j').replace(/w/g, 'v')
+      .replace(/ee|ii/g, 'i').replace(/oo|uu/g, 'u').replace(/(.)\1+/g, '$1').replace(/([kgjtdbp])h/g, '$1');
+    foldCache.set(t, r);
+  }
+  return r;
+}
+const foldWords = (s: string) => normalize(s).split(' ').map(fold);
+
+function buildPhrases(): Phrase[] {
   const p: Phrase[] = [];
-  const push = (list: string[], kind: SpanKind, value = '') => list.forEach((s) => p.push({ words: normalize(s).split(' '), kind, value: value || s }));
+  const push = (list: string[], kind: SpanKind, value = '') => list.forEach((s) => p.push({ words: foldWords(s), kind, value: value || s }));
   FIELDS.forEach((f) => push(f.syn, 'field', f.key));
+  // This shop's own words win over the general list when both claim a word.
+  for (const [key, words] of myAlso()) push(words, 'field', key);
   GARMENTS.forEach((g) => push(g.syn, 'garment', g.key));
   push(META.price, 'price'); push(META.advance, 'advance'); push(META.delivery, 'delivery');
   push(META.phone, 'phonekw'); push(META.name, 'namekw'); push(META.note, 'note'); push(META.rupee, 'rupee');
@@ -79,9 +100,13 @@ const PHRASES: Phrase[] = (() => {
   push(CONFIRM_WORDS, 'confirm'); push(DENY_WORDS, 'deny'); push(FINISH_WORDS, 'finish');
   push(['actually','sorry','i mean','nope','nhi','सॉरी'], 'correction');
   push(REMOVE_WORDS, 'remove'); push(LOOKUP_WORDS, 'lookup'); push(FILLERS, 'filler');
-  // Longest first so multi-word phrases win.
-  return p.sort((a, b) => b.words.length - a.words.length);
-})();
+  // Longest first so multi-word phrases win; on a tie this shop's words come first (stable sort keeps push order for the same length,
+  // so custom words are listed before the garment/meta lists but after the built-in fields; make them win explicitly).
+  const mine = new Set(Object.keys(getMyWords()));
+  return p.sort((a, b) => b.words.length - a.words.length || Number(mine.has(b.value) && b.kind === 'field') - Number(mine.has(a.value) && a.kind === 'field'));
+}
+let phraseCache: Phrase[] | undefined; let phraseVersion = -1;
+const phrases = () => { if (!phraseCache || phraseVersion !== myWordsVersion()) { phraseCache = buildPhrases(); phraseVersion = myWordsVersion(); } return phraseCache; };
 
 interface Span { kind: SpanKind | 'number' | 'phone' | 'word'; value: string; n?: number; weak?: boolean; requestKey?: keyof Requirements; i: number; /** the words as spoken */ raw?: string }
 
@@ -93,13 +118,13 @@ function spanify(toks: Tok[]): Span[] {
     if (tk.n !== undefined) { spans.push({ kind: 'number', value: tk.t, n: tk.n, weak: tk.weak, i }); i++; continue; }
     if (tk.t.startsWith('ph:')) { spans.push({ kind: 'phone', value: tk.t.slice(3), i }); i++; continue; }
     let matched: Phrase | undefined;
-    for (const ph of PHRASES) {
-      if (ph.words.every((w, k) => toks[i + k] && toks[i + k].n === undefined && toks[i + k].t === w)) { matched = ph; break; }
+    for (const ph of phrases()) {
+      if (ph.words.every((w, k) => toks[i + k] && toks[i + k].n === undefined && fold(toks[i + k].t) === w)) { matched = ph; break; }
     }
     if (matched) {
       // “कमर का नाप” introduces a value. “प्रिया का नाप” asks for a customer.
       const describesField = matched.kind === 'lookup' && spans.at(-1)?.kind === 'field'
-        && ['naap','नाप','measurement'].includes(matched.words.at(-1)!);
+        && ['naap','नाप','measurement'].map(fold).includes(matched.words.at(-1)!);
       spans.push({kind:describesField ? 'filler' : matched.kind, value:matched.value, i, raw:toks.slice(i, i + matched.words.length).map(t => t.t).join(' ')});
       i += matched.words.length;
       continue;
@@ -158,6 +183,14 @@ function titleCase(s: string) {
   return s.split(' ').map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
 }
 
+/** "half length" would be read as the number ½; "sleeve 22 round 9" names the sleeve's round. Both are tailor talk for a field. */
+function tailorPhrases(norm: string) {
+  return norm
+    .replace(/(?:^|\s)(?:half|haf|hf)\s+(?:length|lambai|lamba)(?=\s|$)/g, ' adhi lambai')
+    .replace(/(^|\s)(sleeves?|baju|bazu|bahu|baaju)\s+(\d+(?:\.\d+)?)\s+(round|ghera|golai|gol)(?=\s|$)/g, '$1$2 $3 sleeve round')
+    .trim();
+}
+
 export function parse(text: string, today: Date = new Date()): ParseResult {
   const res: ParseResult = { intent: 'order', items: [], removals: [], warnings: [] };
   const norm = normalize(text);
@@ -167,7 +200,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
     res.items.push({ measurements: {}, requirements: { instructions: instruction[1].trim() } });
     return res;
   }
-  const spans = orderSpans(norm.split(' '));
+  const spans = orderSpans(tailorPhrases(norm).split(' '));
   const meaningful = spans.filter((s) => s.kind !== 'filler');
 
   const hasRequest = meaningful.some((s) => s.kind === 'requirement' || s.kind === 'requestNote');
@@ -209,6 +242,16 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
     return -1;
   };
 
+  // Some tailors say the number first: "34 chhati, 28 kamar, 15 kandha". When the phrase opens with a number and ends on a
+  // keyword, every number belongs to the keyword AFTER it. Field-first speech ("chhati 34 kamar 28") is read as before.
+  const lineup = spans.filter((s) => (s.kind === 'number' && !s.weak) || s.kind === 'field' || s.kind === 'price' || s.kind === 'advance' || s.kind === 'month' || s.kind === 'tareekh');
+  const valueFirst = lineup.length >= 2 && lineup[0].kind === 'number' && lineup.at(-1)!.kind !== 'number' && lineup.some((s) => s.kind === 'field');
+  const numberFor = (k: number, allowWeak = true) => {
+    let v = valueFirst ? prevNumber(k) : nextNumber(k, allowWeak);
+    if (v < 0) v = valueFirst ? nextNumber(k, allowWeak) : prevNumber(k);
+    return v;
+  };
+
   // ---- remove: "chest hatao" ----
   if (spans.some((s) => s.kind === 'remove')) {
     spans.filter((s) => s.kind === 'field').forEach((s) => res.removals.push(s.value as FieldKey));
@@ -245,8 +288,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
       case 'field': {
         sawField = true;
         const key = s.value as FieldKey;
-        let v = nextNumber(k);
-        if (v < 0) v = prevNumber(k);
+        let v = numberFor(k);
         if (v >= 0) {
           // A speaker can revise one number and continue with the next field in the same breath.
           let cursor = Math.max(k,v) + 1;
@@ -277,8 +319,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
         break;
       }
       case 'price': case 'advance': {
-        let v = nextNumber(k, false);
-        if (v < 0) v = prevNumber(k);
+        const v = numberFor(k, false);
         if (v >= 0) { used.add(v); res[s.kind] = spans[v].n!; }
         break;
       }

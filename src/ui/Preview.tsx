@@ -25,7 +25,7 @@ function branchOrders(seed: number, n: number): Order[] {
   });
 }
 
-export function Preview({ lang }: { lang: Lang }) {
+export function Preview({ lang, section }: { lang: Lang; section?: 'branches' | 'uniforms' }) {
   const t = tr(lang);
   const branches = useMemo(() => [
     { hi: 'मेन रोड (यह दुकान)', en: 'Main Road (this shop)', orders: branchOrders(1, 34) },
@@ -42,10 +42,10 @@ export function Preview({ lang }: { lang: Lang }) {
 
   return <div className="main wide preview">
     <div className="preview-band"><I n="eye" s={18} />{t('झलक · नमूना डेटा · अभी चालू सुविधा नहीं', 'Preview · sample data · not a live feature yet')}</div>
-    <div className="pagehead"><div className="titles"><h1>{t('बड़ी दुकानों के लिए', 'For bigger shops')}</h1>
+    <div className="pagehead"><div className="titles"><h1>{section === 'uniforms' ? t('यूनिफ़ॉर्म उत्पादन', 'Uniform production') : section === 'branches' ? t('शाखाओं का काम', 'Branch handoffs') : t('बड़ी दुकानों के लिए', 'For bigger shops')}</h1>
       <p>{t('वही बही, वही नाप और वही बदलाव-लॉग: ब्रांच, कारीगर और यूनिफ़ॉर्म ऑर्डर तक।', 'The same book, measurements and change log, stretched to branches, cutters and uniform orders.')}</p></div></div>
     <div className="grid2">
-      <section className="card card-pad stack sample-frame">
+      {section !== 'uniforms' && <><section className="card card-pad stack sample-frame">
         <h2 className="t-section hstack"><I n="building" s={20} />{t('ब्रांच एक नज़र में', 'Branches at a glance')}<span className="spacer" /><span className="chip chip-sample">{t('नमूना', 'Sample')}</span></h2>
         <div className="tblwrap"><table className="tbl"><thead><tr><th>{t('ब्रांच', 'Branch')}</th><th className="r">{t('चालू', 'Open')}</th><th className="r">{t('लेट', 'Late')}</th><th className="r">{t('तैयार', 'Ready')}</th><th className="r">{t('लेना है', 'To collect')}</th></tr></thead>
           <tbody>{branches.map((b) => { const d = shopDay(b.orders); return <tr key={b.en}><td><b>{t(b.hi, b.en)}</b></td><td className="r num">{d.open.length}</td>
@@ -63,7 +63,8 @@ export function Preview({ lang }: { lang: Lang }) {
         </div>
       </section>
 
-      <section className="card card-pad stack sample-frame">
+      </>}
+      {section !== 'branches' && <section className="card card-pad stack sample-frame">
         <h2 className="t-section hstack"><I n="team" s={20} />{t('स्कूल यूनिफ़ॉर्म: 120 शर्ट', 'School uniform: 120 shirts')}<span className="spacer" /><span className="chip chip-sample">{t('नमूना', 'Sample')}</span></h2>
         <p className="t-meta">{t('हर बच्चे की छाती और लंबाई बोलकर लिखी; Naap ने साइज़ में बाँटा। जो किसी साइज़ में नहीं आते, उनका अलग नाप।', 'Each child’s chest and length spoken in; Naap split them into sizes. Those who fit no size are made to measure.')}</p>
         <div className="tblwrap"><table className="tbl"><thead><tr><th>{t('साइज़ (छाती)', 'Size (chest)')}</th><th className="r">{t('गिनती', 'Count')}</th><th /></tr></thead>
@@ -73,7 +74,7 @@ export function Preview({ lang }: { lang: Lang }) {
         {split.custom.length > 0 && <><h3 className="t-label hstack"><I n="tape" s={18} />{t('अलग नाप वाले', 'Made to measure')}</h3>
           <div className="rows card">{split.custom.slice(0, 5).map((k) => <div key={k.name} className="row"><span className="body"><span className="nm">{k.name}</span>
             <span className="sub num">{t('छाती', 'Chest')} {fmtNum(k.chest)}″ · {t('लंबाई', 'Length')} {fmtNum(k.length)}″</span></span><span className="chip chip-chalk">{t('अलग पर्ची', 'Own sheet')}</span></div>)}</div></>}
-      </section>
+      </section>}
     </div>
   </div>;
 }

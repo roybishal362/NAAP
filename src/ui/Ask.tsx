@@ -12,6 +12,7 @@ import { speak, speechSupported, stopSpeaking, VoiceSession, type ListenState } 
 import { I } from './Icon.tsx';
 import { Money, OrderRow, statusWord, tr, useToast } from './kit.tsx';
 import type { OrdersFilter, Shop } from './types.ts';
+import { nm } from '../lib/names.ts';
 
 interface Turn { id: number; q: string; reply?: Reply; done?: 'yes' | 'no' | 'undone'; voice: boolean }
 
@@ -24,6 +25,7 @@ async function askCloud(q: string, signal: AbortSignal): Promise<unknown | undef
 }
 
 export const ASK_EXAMPLES: [string, string][] = [
+  ['प्रिया की कुर्ती में क्या तय हुआ?', 'What did Priya choose for her kurti?'],
   ['आज किसकी डिलीवरी है?', 'Who is due today?'], ['कौन लेट है?', 'What is late?'], ['किसका पैसा बाकी है?', 'Who owes money?'],
   ['प्रिया का कितना बाकी है?', 'How much does Priya owe?'], ['प्रिया का ब्लाउज़ तैयार है', "Priya's blouse is ready"], ['प्रिया ने 300 दिए', 'Priya paid 300'],
 ];
@@ -85,11 +87,11 @@ export function Ask({ lang, orders, shop, initial, speechLang, onOpen, onCustome
     if (p.kind === 'status') {
       const from = o.status;
       await changeOrder(id, (x) => setStatus(x, p.to));
-      toast({ text: `${o.customerName}: ${statusWord(p.to, lang)}`, undo: async () => { await changeOrder(id, (x) => setStatus(x, from)); mark(turn.id, 'undone'); } });
+      toast({ text: `${nm(o.customerName, lang)}: ${statusWord(p.to, lang)}`, undo: async () => { await changeOrder(id, (x) => setStatus(x, from)); mark(turn.id, 'undone'); } });
     } else if (p.kind === 'pay') {
       const at = Date.now();
       await changeOrder(id, (x) => addPayment(x, p.amount, at, p.method, t('Naap से पूछें', 'Ask Naap')));
-      toast({ text: p.amount > 0 ? t(`${o.customerName} से ${money(p.amount)} मिले`, `Got ${money(p.amount)} from ${o.customerName}`) : t(`${money(-p.amount)} वापस`, `${money(-p.amount)} refunded`),
+      toast({ text: p.amount > 0 ? t(`${nm(o.customerName, lang)} से ${money(p.amount)} मिले`, `Got ${money(p.amount)} from ${nm(o.customerName, lang)}`) : t(`${money(-p.amount)} वापस`, `${money(-p.amount)} refunded`),
         undo: async () => { await changeOrder(id, (x) => ({ ...x, payments: (x.payments ?? []).filter((y) => y.at !== at), updatedAt: Date.now() })); mark(turn.id, 'undone'); } });
     } else {
       const text = o.status === 'ready' || o.status === 'trial' ? readyMessage(o, shop, lang) : dueReminder(o, shop, lang);
@@ -144,9 +146,9 @@ export function Ask({ lang, orders, shop, initial, speechLang, onOpen, onCustome
 
 function Proposal({ p, lang, done, onYes, onNo }: { p: Proposal; lang: Lang; done?: Turn['done']; onYes: () => void; onNo: () => void }) {
   const t = tr(lang);
-  const what = p.kind === 'status' ? <><b>{p.order.customerName}</b> · {garmentsLine(p.order, lang)}: {statusWord(p.order.status, lang)} <I n="arrow-r" s={16} /> <b>{statusWord(p.to, lang)}</b></>
-    : p.kind === 'pay' ? <><b>{p.order.customerName}</b> · {orderNo(p.order)}: {p.amount > 0 ? t(`${money(p.amount)} मिले`, `received ${money(p.amount)}`) : t(`${money(-p.amount)} वापस`, `refund ${money(-p.amount)}`)}{p.method && ` · ${p.method === 'upi' ? 'UPI' : t('नकद', 'cash')}`}</>
-    : <><b>{p.order.customerName}</b> · {t('WhatsApp पर संदेश', 'WhatsApp message')}</>;
+  const what = p.kind === 'status' ? <><b>{nm(p.order.customerName, lang)}</b> · {garmentsLine(p.order, lang)}: {statusWord(p.order.status, lang)} <I n="arrow-r" s={16} /> <b>{statusWord(p.to, lang)}</b></>
+    : p.kind === 'pay' ? <><b>{nm(p.order.customerName, lang)}</b> · {orderNo(p.order)}: {p.amount > 0 ? t(`${money(p.amount)} मिले`, `received ${money(p.amount)}`) : t(`${money(-p.amount)} वापस`, `refund ${money(-p.amount)}`)}{p.method && ` · ${p.method === 'upi' ? 'UPI' : t('नकद', 'cash')}`}</>
+    : <><b>{nm(p.order.customerName, lang)}</b> · {t('WhatsApp पर संदेश', 'WhatsApp message')}</>;
   if (done === 'yes') return <p className="chip chip-ok"><I n="check" s={16} />{t('हो गया', 'Done')}</p>;
   if (done === 'undone') return <p className="chip"><I n="undo" s={16} />{t('वापस ले लिया', 'Undone')}</p>;
   if (done === 'no') return <p className="chip">{t('छोड़ दिया', 'Left as it was')}</p>;

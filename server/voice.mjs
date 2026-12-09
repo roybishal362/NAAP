@@ -1,5 +1,6 @@
 import express from 'express';
 import { answerChat } from '../api/ai/chat.js';
+import { whisperReading } from '../api/voice/transcribe.js';
 import { rateLimited } from '../api/voice/_guard.js';
 import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from '../api/voice/_cloudflare.js';
 import { spawn } from 'node:child_process';
@@ -187,14 +188,14 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
           const form = new FormData();
           form.set('file',new Blob([audio],{type:'audio/wav'}),'phrase.wav');
           form.set('model','whisper-large-v3'); form.set('language',lang);
-          form.set('temperature','0');
+          form.set('temperature','0'); form.set('response_format','verbose_json');
           // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
           const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
             method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(20000)
           });
           if (remote.ok) {
             const result = await remote.json();
-            if (typeof result.text === 'string') return res.json({text:result.text,engine:'groq'});
+            if (typeof result.text === 'string') return res.json(whisperReading(result));
           } else if (remote.status === 429) wait = remote.headers.get('retry-after');
         } catch { /* fall through to the backup */ }
       }
@@ -218,7 +219,9 @@ export const FREE_VOICES = {
   'hi-IN-MadhurNeural': 'Madhur', 'en-US-AndrewMultilingualNeural': 'Andrew', 'en-US-BrianMultilingualNeural': 'Brian',
   'bn-IN-TanishaaNeural': 'Tanishaa', 'bn-IN-BashkarNeural': 'Bashkar', 'en-IN-NeerjaNeural': 'Neerja', 'en-IN-PrabhatNeural': 'Prabhat',
 };
-const DEFAULT_VOICE = { hi: 'en-US-EmmaMultilingualNeural', en: 'en-IN-NeerjaNeural', bn: 'bn-IN-TanishaaNeural' };
+// One speaker for Hindi and English: a multilingual voice, so Naap sounds like the same person in both languages.
+const ONE_VOICE = 'en-US-EmmaMultilingualNeural';
+const DEFAULT_VOICE = { hi: ONE_VOICE, en: ONE_VOICE, bn: 'bn-IN-TanishaaNeural' };
 const RATES = new Set(['-10%', '+0%', '+5%', '+10%', '+15%']);
 const LANG = { hi:'hi-IN', en:'en-IN', bn:'bn-IN' };
 const cacheDir = process.env.NAAP_VOICE_CACHE || file('../.voice-cache');

@@ -9,9 +9,10 @@ export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthe
 
 export type ListenState = 'idle' | 'starting' | 'processing' | 'listening' | 'hearing' | 'paused' | 'denied' | 'unsupported' | 'error';
 
+export type Rehear = (signal: AbortSignal, clip?: 'single'|'paired') => Promise<string | undefined>;
 export interface SessionHandlers {
   onInterim: (text: string) => void;
-  onFinal: (text: string) => void;
+  onFinal: (text: string, uncertain?: boolean, rehear?: Rehear) => void;
   onState: (s: ListenState, detail?: string) => void;
 }
 
@@ -107,14 +108,23 @@ function voices(): Promise<SpeechSynthesisVoice[]> {
 }
 
 /* ------------------------------------------------------------------ Naap's voice
-   1. A natural Indian voice from the server (/api/voice/speak, Sarvam Bulbul, cached per sentence).
-   2. Otherwise the most natural voice the browser has: "Natural", "Online" and Google voices are preferred,
-      and the old desktop voices (Kalpana, Hemant) are used only when nothing else exists. */
+   ONE voice, the same in Hindi and English, from the first word to the last.
+   - Server voice (/api/voice/speak): the same neural speaker for both languages, cached per sentence.
+   - The browser's own voice is used ONLY when the server voice has never worked in this session
+     (no server voice set up, or offline from the start). Then it is the only voice, for every line.
+   - Once the server voice has spoken, Naap never swaps to another voice halfway: a clip that fails is
+     retried once, and if it still fails that line stays silent (it is on screen anyway). */
 let speechGeneration = 0;
-let serverVoice: boolean | undefined;          // undefined = not tried yet
+let serverVoice: boolean | undefined;          // undefined = not tried yet, false = this server has no voice
+let heardServerVoice = false;                  // the server voice has played at least once: the voice is locked
 let currentAudio: HTMLAudioElement | null = null;
+let finishAudio: (() => void) | undefined;
 const clips = new Map<string, Promise<string | null>>();   // sentence → object URL
 const clipKey = (text: string, lang: string) => lang + '|' + text;
+
+/** Which voice is speaking right now: lets the UI and the tests assert there is only one. */
+const serverVoiceOff = () => serverVoice === false;
+export const voiceEngine = (): 'server' | 'browser' => (heardServerVoice || serverVoice === true ? 'server' : 'browser');
 
 function fetchClip(text: string, lang: 'hi' | 'en'): Promise<string | null> {
   const k = clipKey(text, lang);
@@ -144,6 +154,11 @@ export function prepareSpeech(lines: string[], lang: 'hi' | 'en') {
 /** Long read-backs are spoken sentence by sentence: all parts download at once and the first plays within
  * a couple of seconds, instead of waiting for one long clip. Short lines stay whole. */
 export function sentences(text: string): string[] {
+  // The garment opening is reusable. Its audio can start while the changing measurements are synthesized.
+  const garmentEnd = text.indexOf(' · ');
+  if (garmentEnd > 0 && garmentEnd <= 30 && !/[.!?।,:]/u.test(text.slice(0,garmentEnd))) {
+    return [text.slice(0,garmentEnd), ...sentences(text.slice(garmentEnd+3))];
+  }
   if (text.length <= 90) return [text];
   const parts = text.split(/(?<=[।.?!])\s+/u).map((p) => p.trim()).filter(Boolean);
   return parts.length > 1 ? parts : [text];
@@ -152,7 +167,7 @@ export function sentences(text: string): string[] {
 /** Stop whatever Naap is saying (the tailor started talking, or the screen closed). */
 export function stopSpeaking() {
   speechGeneration++;
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if (currentAudio) { currentAudio.pause(); finishAudio?.(); }
   if (ttsSupported()) speechSynthesis.cancel();
 }
 
@@ -169,7 +184,8 @@ function playClip(url: string, generation: number): Promise<boolean> {
     if (generation !== speechGeneration) return res(true);
     const audio = new Audio(url);
     currentAudio = audio;
-    const done = (ok: boolean) => { if (currentAudio === audio) currentAudio = null; res(ok); };
+    const done = (ok: boolean) => { if (currentAudio === audio) { currentAudio = null; finishAudio = undefined; } res(ok); };
+    finishAudio = () => done(true);
     audio.onended = () => done(true);
     audio.onerror = () => done(false);
     audio.play().catch(() => done(false));   // autoplay blocked: fall back to the browser voice
@@ -179,22 +195,25 @@ function playClip(url: string, generation: number): Promise<boolean> {
 /** Speak and resolve when finished. */
 export async function speak(text: string, lang: 'hi' | 'en'): Promise<void> {
   const generation = ++speechGeneration;
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if (currentAudio) { currentAudio.pause(); finishAudio?.(); }
   if (ttsSupported()) speechSynthesis.cancel();
   if (serverVoice !== false && typeof fetch !== 'undefined') {
     const parts = sentences(text);
     const urls = parts.map((part) => fetchClip(part, lang));   // all parts download together
     let spoken = 0;
-    for (const pending of urls) {
-      const url = await pending;
+    for (let i = 0; i < parts.length; i++) {
+      let url = await urls[i];
       if (generation !== speechGeneration) return;
-      if (!url || !await playClip(url, generation)) break;
-      spoken++;
+      if (!url && !serverVoiceOff()) url = await fetchClip(parts[i], lang);   // one quick retry (the free service blinks)
+      if (generation !== speechGeneration) return;
+      if (url && await playClip(url, generation)) { heardServerVoice = true; spoken++; continue; }
+      if (heardServerVoice) { spoken++; continue; }          // locked to one voice: skip this line, never switch voices
+      break;                                                  // the server voice has never worked: browser voice for everything
     }
     if (generation !== speechGeneration || spoken === parts.length) return;
-    text = parts.slice(spoken).join(' ');      // whatever the natural voice could not say, the browser says
+    text = parts.slice(spoken).join(' ');
   }
-  if (!ttsSupported()) return;
+  if (heardServerVoice || !ttsSupported()) return;
   const vs = speechSynthesis.getVoices().length ? speechSynthesis.getVoices() : await voices();
   if (generation !== speechGeneration) return;
   const want = lang === 'hi' ? 'hi-IN' : 'en-IN';

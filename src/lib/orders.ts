@@ -1,10 +1,11 @@
 // What every screen derives from an order: number, balance, late, days waiting, next step, the shop's day.
 // Pure functions (no database, no React) so the rules are unit-tested once and every screen agrees.
 import { billTotals, dialNumber, money } from './billing.ts';
-import { daysFromToday, fmtDate, FEMININE_GARMENTS, garmentLabel, type Lang } from './format.ts';
+import { daysFromToday, fmtDate, FEMININE_GARMENTS, garmentLabel, many, type Lang } from './format.ts';
 import { STAGES, type Payment, type Status } from './history.ts';
 import { localDay } from './schedule.ts';
 import type { Order } from './db.ts';
+import { nm } from './names.ts';
 
 export const orderNo = (o: Pick<Order, 'id'>) => 'NP-' + String(o.id ?? 0).padStart(4, '0');
 
@@ -120,9 +121,9 @@ export function readyMessage(o: Order, shop: { shopName: string; shopAddress?: s
   const what = garmentsLine(o, lang);
   const upi = upiLink(shop.upiId, shop.shopName, bal, orderNo(o));
   const L = lang === 'hi'
-    ? [`*${shop.shopName}*`, `${o.customerName} जी, ${hiAgree(o).aap} ${what} तैयार ${hiAgree(o).hai}।`, bal > 0 ? `बाकी: ${money(bal)}` : 'पूरा पैसा मिल गया है, धन्यवाद।',
+    ? [`*${shop.shopName}*`, `${nm(o.customerName, lang)} जी, ${hiAgree(o).aap} ${what} तैयार ${hiAgree(o).hai}।`, bal > 0 ? `बाकी: ${money(bal)}` : 'पूरा पैसा मिल गया है, धन्यवाद।',
       ...(upi ? [`UPI से दें: ${shop.upiId}`] : []), ...(shop.shopAddress ? [`दुकान: ${shop.shopAddress}`] : []), `ऑर्डर ${orderNo(o)}`]
-    : [`*${shop.shopName}*`, `${o.customerName}, your ${what.toLowerCase()} ${o.items.length > 1 ? 'are' : 'is'} ready.`, bal > 0 ? `Balance: ${money(bal)}` : 'Fully paid, thank you.',
+    : [`*${shop.shopName}*`, `${nm(o.customerName, lang)}, your ${what.toLowerCase()} ${o.items.length > 1 ? 'are' : 'is'} ready.`, bal > 0 ? `Balance: ${money(bal)}` : 'Fully paid, thank you.',
       ...(upi ? [`Pay by UPI: ${shop.upiId}`] : []), ...(shop.shopAddress ? [`Shop: ${shop.shopAddress}`] : []), `Order ${orderNo(o)}`];
   return L.join('\n');
 }
@@ -132,8 +133,8 @@ export function dueReminder(o: Order, shop: { shopName: string; upiId?: string }
   const bal = balanceOf(o);
   const upi = upiLink(shop.upiId, shop.shopName, bal, orderNo(o)) ? shop.upiId : undefined;
   return lang === 'hi'
-    ? [`*${shop.shopName}*`, `नमस्ते ${o.customerName} जी।`, bal > 0 ? `${hiAgree(o).ka === 'की' ? 'आपकी' : 'आपके'} ${garmentsLine(o, 'hi')} का ${money(bal)} बाकी है।` : `${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ${o.delivery ? dueText(o, 'hi').toLowerCase() : `बन ${hiAgree(o).raha} ${hiAgree(o).hai}`}।`, ...(upi ? [`UPI: ${upi}`] : []), `ऑर्डर ${orderNo(o)}`].join('\n')
-    : [`*${shop.shopName}*`, `Hello ${o.customerName}.`, bal > 0 ? `${money(bal)} is due for your ${garmentsLine(o, 'en').toLowerCase()}.` : `Your ${garmentsLine(o, 'en').toLowerCase()} is in work.`, ...(upi ? [`UPI: ${upi}`] : []), `Order ${orderNo(o)}`].join('\n');
+    ? [`*${shop.shopName}*`, `नमस्ते ${nm(o.customerName, lang)} जी।`, bal > 0 ? `${hiAgree(o).ka === 'की' ? 'आपकी' : 'आपके'} ${garmentsLine(o, 'hi')} का ${money(bal)} बाकी है।` : `${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ${o.delivery ? dueText(o, 'hi').toLowerCase() : `बन ${hiAgree(o).raha} ${hiAgree(o).hai}`}।`, ...(upi ? [`UPI: ${upi}`] : []), `ऑर्डर ${orderNo(o)}`].join('\n')
+    : [`*${shop.shopName}*`, `Hello ${nm(o.customerName, lang)}.`, bal > 0 ? `${money(bal)} is due for your ${garmentsLine(o, 'en').toLowerCase()}.` : `Your ${garmentsLine(o, 'en').toLowerCase()} is in work.`, ...(upi ? [`UPI: ${upi}`] : []), `Order ${orderNo(o)}`].join('\n');
 }
 
 export const waLink = (phone: string | undefined, text: string) => {
@@ -163,10 +164,10 @@ export function briefText(d: ShopDay, lang: Lang, now = new Date()) {
   const hi = lang === 'hi';
   const due = d.dueToday.length, readyDue = d.dueToday.filter((o) => o.status === 'ready').length;
   const parts: string[] = [];
-  if (due) parts.push(hi ? `आज ${due} डिलीवरी ${due > 1 ? 'हैं' : 'है'}: ${readyDue} तैयार, ${due - readyDue} अभी बन ${due - readyDue === 1 ? 'रहा है' : 'रहे हैं'}।` : `${due} deliveries today: ${readyDue} ready, ${due - readyDue} still in work.`);
+  if (due) parts.push(hi ? `आज ${due} डिलीवरी ${due > 1 ? 'हैं' : 'है'}: ${readyDue} तैयार, ${due - readyDue} अभी बन ${due - readyDue === 1 ? 'रहा है' : 'रहे हैं'}।` : `${many(due, 'delivery', 'deliveries')} today: ${readyDue} ready, ${due - readyDue} still in work.`);
   else parts.push(hi ? 'आज कोई डिलीवरी नहीं है।' : 'No deliveries today.');
-  for (const o of d.late.slice(0, 2)) parts.push(hi ? `${o.customerName} ${hiAgree(o).ka} ${garmentsLine(o, 'hi')} ${lateDays(o, now)} दिन लेट ${hiAgree(o).hai}।` : `${o.customerName}'s ${garmentsLine(o, 'en').toLowerCase()} is ${lateDays(o, now)} days late.`);
-  if (d.late.length > 2) parts.push(hi ? `और ${d.late.length - 2} ऑर्डर लेट हैं।` : `${d.late.length - 2} more orders are late.`);
+  for (const o of d.late.slice(0, 2)) parts.push(hi ? `${nm(o.customerName, lang)} ${hiAgree(o).ka} ${garmentsLine(o, 'hi')} ${lateDays(o, now)} दिन लेट ${hiAgree(o).hai}।` : `${nm(o.customerName, lang)}'s ${garmentsLine(o, 'en').toLowerCase()} is ${many(lateDays(o, now), 'day')} late.`);
+  if (d.late.length > 2) parts.push(hi ? `और ${d.late.length - 2} ऑर्डर लेट हैं।` : `${many(d.late.length - 2, 'more order')} ${d.late.length === 3 ? 'is' : 'are'} late.`);
   const waiting = d.ready.filter((o) => waitingDays(o, now.getTime()) >= 3);
   if (waiting.length) parts.push(hi ? `${waiting.length} कपड़े 3 दिन से ज़्यादा से तैयार रखे हैं।` : `${waiting.length} finished garments have waited over 3 days.`);
   const cash = collectableToday(d);

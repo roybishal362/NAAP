@@ -5,6 +5,8 @@ import { billTotals, money } from '../lib/billing.ts';
 import type { Design } from '../lib/catalogue.ts';
 import { garmentLabel, type Lang } from '../lib/format.ts';
 import { GARMENTS } from '../lib/vocab.ts';
+import { figure } from '../lib/garments.ts';
+import { GarmentSketch } from './GarmentFigure.tsx';
 import { Icon } from './icons.tsx';
 import { t } from './i18n.ts';
 import { Sheet } from './ui.tsx';
@@ -14,24 +16,7 @@ import { useMaterialEditor } from './useMaterialEditor.ts';
 
 export type DesignInput = Partial<Design>;
 
-async function readPhoto(file: File) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const scale = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1,Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1,Math.round(img.naturalHeight * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas unavailable');
-    ctx.fillStyle = '#fffdf8';
-    ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(img,0,0,canvas.width,canvas.height);
-    return canvas.toDataURL('image/jpeg',0.85);
-  } finally { URL.revokeObjectURL(url); }
-}
+import { readPhoto } from '../lib/photos.ts';
 
 export function DesignEditor({ initial, lang, onClose, onSaved }: {
   initial: DesignInput; lang: Lang; onClose: () => void; onSaved: (design: Design) => void;
@@ -102,7 +87,8 @@ export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: 
   if (design) return <div className="catalogue-detail">
     <button type="button" className="back-link" onClick={() => setSelected(undefined)}><Icon name="back" size={16}/>{t('allDesigns',lang)}</button>
     <article className="panel design-spread">
-      {design.photo && <img className="design-portrait" src={design.photo} alt={design.title} />}
+      {design.photo ? <img className="design-portrait" src={design.photo} alt={design.title} />
+        : figure(design.garment) && <div className="design-portrait design-placeholder"><GarmentSketch garment={design.garment} /></div>}
       <div className="design-spec"><small>{t(design.kind,lang)} · {garmentLabel(design.garment,lang)}</small><h2>{design.title}</h2>
         {design.description && <p>{design.description}</p>}<BillBreakdown value={design} lang={lang} quote />
         <div className="action-line">{onChoose && <button type="button" className="primary" onClick={() => onChoose(design)}>{t('useDesign',lang)}<Icon name="arrow" size={16}/></button>}
@@ -115,7 +101,7 @@ export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: 
       <button key={key} type="button" aria-pressed={key === kind} onClick={() => setKind(key)}>{t(key === 'all' ? 'allDesigns' : key,lang)}</button>)}</div>}
     {visible.length === 0 && <p className="panel quiet">{t(designs.length || customerView ? 'noMatchingDesigns' : 'emptyCatalogue',lang)}</p>}
     <div className="catalogue-grid">{visible.map((d) => <button type="button" key={d.id} className="design-card panel" onClick={() => setSelected(d.id)}>
-      {d.photo ? <img loading="lazy" src={d.photo} alt="" /> : <div className="design-placeholder"><Icon name="hanger" size={54}/></div>}
+      {d.photo ? <img loading="lazy" src={d.photo} alt="" /> : <div className="design-placeholder">{figure(d.garment) ? <GarmentSketch garment={d.garment} /> : <Icon name="hanger" size={54}/>}</div>}
       <div className="design-caption"><small>{garmentLabel(d.garment,lang)} · {t(d.kind,lang)}</small><h2>{d.title}</h2>
         <div><strong>{money(billTotals(d).total ?? 0)}</strong><Icon name="arrow" size={16}/></div></div>
     </button>)}</div>

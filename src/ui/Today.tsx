@@ -3,13 +3,19 @@ import { useMemo, useState } from 'react';
 import { money } from '../lib/billing.ts';
 import type { Order } from '../lib/db.ts';
 import type { Lang } from '../lib/format.ts';
-import { briefText, collectableToday, dueText, garmentsLine, isLate, lateDays, nextStatus, orderNo, shopDay } from '../lib/orders.ts';
+import { briefText, collectableToday, dueText, isLate, lateDays, nextStatus, orderNo, shopDay } from '../lib/orders.ts';
 import { localDay } from '../lib/schedule.ts';
 import { speak, stopSpeaking } from '../lib/speech.ts';
 import { I } from './Icon.tsx';
-import { Money, OrderRow, StatusLine, statusWord, tr } from './kit.tsx';
+import { Logo } from './logo.tsx';
+import { Money, OrderRow, StatusLine, statusWord, tr, Who, ItemsCell } from './kit.tsx';
 import { OrderDetail, useStatusChange } from './OrderDetail.tsx';
 import type { Shop } from './types.ts';
+import { nm } from '../lib/names.ts';
+import { GarmentThumb } from '../app/GarmentFigure.tsx';
+import { garmentLabel } from '../lib/format.ts';
+
+const FIRST = ['kurta', 'shirt', 'pant', 'blouse', 'kurti', 'salwar', 'lehenga', 'sherwani'];
 
 const HI_DAYS = ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'];
 const HI_DAYS_SHORT = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'];
@@ -18,14 +24,16 @@ export const longDate = (d: Date, lang: Lang) => lang === 'hi' ? `${HI_DAYS[d.ge
 
 type Filter = 'all' | 'collect' | 'due' | 'ready' | 'late';
 
-export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilter }: {
+export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilter, onStart }: {
   orders: Order[]; lang: Lang; shop: Shop; wide: boolean; counter: boolean;
-  onOpen: (o: Order) => void; onAsk: () => void; onFilter: (f: Filter) => void;
+  onOpen: (o: Order) => void; onAsk: () => void; onFilter: (f: Filter) => void; onStart: (garment?: string) => void;
 }) {
   const t = tr(lang);
   const now = new Date();
   const day = useMemo(() => shopDay(orders, now), [orders]); // eslint-disable-line react-hooks/exhaustive-deps
   const brief = briefText(day, lang, now);
+  const [deliveryDay,setDeliveryDay] = useState<string>();
+  const selectedDay = day.week.find(w=>w.day===deliveryDay);
   const [speaking, setSpeaking] = useState(false);
   const say = async () => { if (speaking) { stopSpeaking(); setSpeaking(false); return; } setSpeaking(true); try { await speak(brief, lang); } finally { setSpeaking(false); } };
   const upcoming = day.open.filter((o) => !isLate(o) && o.delivery && o.delivery > localDay(now) && o.status !== 'ready').sort((a, b) => a.delivery!.localeCompare(b.delivery!)).slice(0, 6);
@@ -41,66 +49,84 @@ export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilt
     <button className={'kpi okk' + (day.ready.length ? '' : ' zero')} onClick={() => onFilter('ready')}><span className="k-lbl"><I n="ready" s={18} />{t('तैयार रखे', 'Ready, waiting')}</span>
       <span className="k-num num">{day.ready.length}</span><span className="k-sub">{t(`इन पर ${money(day.readyBalance)} बाकी`, `${money(day.readyBalance)} due on these`)}</span></button>
     <button className={'kpi' + (day.late.length ? ' alert' : ' zero')} onClick={() => onFilter('late')}><span className="k-lbl"><I n="alert" s={18} />{t('लेट', 'Late')}</span>
-      <span className="k-num num">{day.late.length}</span><span className="k-sub">{day.late[0] ? `${day.late[0].customerName}, ${t(`${lateDays(day.late[0])} दिन`, `${lateDays(day.late[0])} d`)}` : t('सब समय पर', 'All on time')}</span></button>
+      <span className="k-num num">{day.late.length}</span><span className="k-sub">{day.late[0] ? `${nm(day.late[0].customerName, lang)}, ${t(`${lateDays(day.late[0])} दिन`, `${lateDays(day.late[0])} d`)}` : t('सब समय पर', 'All on time')}</span></button>
   </div>;
 
   const head = <div className="shophead">
+    <Logo size={34} className="today-mark" />
     <div style={{ flex: 1 }}><div className="nm">{shop.shopName}</div><div className="dt">{longDate(now, lang)}</div></div>
     <button className="btn btn-quiet btn-sm" onClick={say} aria-pressed={speaking}><I n="speaker" s={20} />{speaking ? t('रोको', 'Stop') : t('सुनाओ', 'Read aloud')}</button>
   </div>;
 
-  const briefCard = <div className="card card-pad" style={{ display: 'grid', gap: 8 }}>
-    <div className="hstack"><I n="sun" s={20} /><b>{t('सुबह की बात', 'Morning brief')}</b><span className="t-meta">· {t('रिकॉर्ड से अपने-आप बनी', 'auto summary from your records')}</span></div>
-    <p className="t-body">{brief}</p>
-    <div><button className="btn btn-secondary btn-sm" onClick={say}><I n={speaking ? 'close' : 'play'} s={18} />{speaking ? t('रोको', 'Stop') : t('सुनें', 'Listen')}</button></div>
-  </div>;
-
   const askBar = <button className="ask" onClick={onAsk}><span className="q"><b>{t('Naap से पूछें', 'Ask Naap')}</b> · {t('“प्रिया का कितना बाकी है?”', '“How much does Priya owe?”')}</span><span className="ask-mic"><I n="mic" s={20} /></span></button>;
 
-  if (nothing) return <div className="main">
+  if (nothing) return <div className="main firstrun">
     {head}
-    <div className="card card-pad stack">
-      <p className="t-section">{t('अभी कोई ऑर्डर नहीं है।', 'No orders yet.')}</p>
-      <p className="t-body ink2">{t('नीचे “फिटिंग” दबाइए और नाप बोलिए। Naap पर्ची लिखेगा, आप देखकर सेव करेंगे।', 'Tap “Fitting” and say the measurements. Naap writes the slip; you check and save it.')}</p>
-      <div><a className="btn btn-secondary" href="/?sample"><I n="eye" s={20} />{t('नमूना दुकान देखें', 'See a sample shop')}</a></div>
-    </div>
+    <section className="fr-hero">
+      <div>
+        <h1>{t('पहली फिटिंग लें','Start a fitting')}</h1>
+        <p>{t('कपड़ा चुनें। नाप बोलें या लिखें।','Choose a garment, then speak or type the measurements.')}</p>
+        <div className="fr-cta">
+          <button className="btn btn-primary" onClick={() => onStart()}><I n="mic" s={20} />{t('पहली फिटिंग, बोलकर', 'Start by voice')}</button>
+          <a className="btn btn-secondary" href={`/app?sample&lang=${lang}`}><I n="eye" s={20} />{t('नमूना दुकान देखें', 'Explore a sample shop')}</a>
+        </div>
+      </div>
+    </section>
+    <h2 className="t-section" style={{ margin: '22px 0 10px' }}>{t('किसकी नाप लेनी है?', 'What are you measuring?')}</h2>
+    <div className="fr-grid">{FIRST.map((g) => <button key={g} className="fr-card" onClick={() => onStart(g)}>
+      <GarmentThumb garment={g} size={84} /><span>{garmentLabel(g, lang)}</span></button>)}</div>
   </div>;
 
   // ---- Laptop: the desk ----
   if (wide) {
-    const work = [...day.late, ...day.dueToday, ...day.ready.filter((o) => !day.dueToday.includes(o)), ...upcoming, ...undated];
+    const work = selectedDay ? day.open.filter(o=>o.delivery===selectedDay.day)
+      : [...new Set([...day.late,...day.dueToday,...day.ready,...upcoming,...undated])];
+    const dayTitle = selectedDay && longDate(new Date(selectedDay.day+'T12:00:00'),lang);
+    const queueTitle = dayTitle ? t('डिलीवरी · ','Deliveries · ')+dayTitle : t('काम की सूची','Work list');
     return <div className="main wide">
-      <div className="pagehead"><div className="titles"><h1>{t('आज', 'Today')}</h1><p>{longDate(now, lang)} · {shop.shopName}</p></div>
-        <button className="btn btn-secondary btn-sm" onClick={say}><I n="speaker" s={18} />{speaking ? t('रोको', 'Stop') : t('सुनाओ', 'Read aloud')}</button></div>
+      <div className="pagehead desk-heading"><div className="titles"><p>{shop.shopName}</p><h1>{t('आज का काम', 'Today’s work')}</h1></div><time dateTime={localDay(now)}>{longDate(now,lang)}</time></div>
       {kpis}
-      <div className="grid-side" style={{ marginTop: 20 }}>
+      <div className="desk-tools">
+        <details className="desk-brief"><summary><I n="sun" s={18}/>{t('सुबह की बात','Morning brief')}</summary>
+          <div><p>{brief}</p><button className="linkbtn" onClick={say} aria-pressed={speaking}><I n="speaker" s={16}/>{speaking?t('रोको','Stop'):t('सुनाओ','Read aloud')}</button></div>
+        </details>
+        <button className="btn btn-quiet btn-sm" onClick={onAsk}><I n="mic" s={18}/>{t('Naap से पूछें','Ask Naap')}</button>
+      </div>
+      <div className="desk-queue">
         <section className="tblwrap" aria-label={t('आज का काम', "Today's work")}>
-          <div className="hstack" style={{ padding: '12px 16px' }}><b className="t-section">{t('आज का काम', "Today's work")}</b><span className="t-meta">{t('पहले लेट, फिर आज की डिलीवरी, फिर तैयार', 'Late first, then due today, then ready')}</span></div>
+          <div className="queue-heading"><h2>{queueTitle}</h2>{selectedDay && <button className="linkbtn" onClick={()=>setDeliveryDay(undefined)}>{t('सभी काम','All work')}</button>}</div>
+          <details className="desk-calendar"><summary><I n="calendar" s={16}/>{t('डिलीवरी तारीख चुनें','Filter by delivery date')}</summary>
+            <div className="wk date-strip">{day.week.map((w,i)=>{
+              const date = new Date(w.day+'T12:00:00');
+              const weekday = i===0 ? t('आज','Today') : lang==='hi' ? HI_DAYS_SHORT[date.getDay()] : date.toLocaleDateString('en-IN',{weekday:'short'});
+              return <button key={w.day} aria-pressed={selectedDay?.day===w.day} onClick={()=>setDeliveryDay(selectedDay?.day===w.day ? undefined : w.day)}
+                aria-label={longDate(date,lang)+' · '+w.count+' '+t('डिलीवरी','deliveries')}><span>{weekday} {date.getDate()}</span><b>{w.count}</b></button>;
+            })}</div>
+          </details>
           <table className="tbl"><thead><tr><th>{t('नंबर', 'No.')}</th><th>{t('ग्राहक', 'Customer')}</th><th>{t('क्या', 'Items')}</th><th>{t('डिलीवरी', 'Due')}</th><th>{t('कहाँ तक', 'Status')}</th><th className="r">{t('बाकी', 'Balance')}</th><th /></tr></thead>
             <tbody>{work.map((o) => <tr key={o.id} onClick={() => onOpen(o)}>
-              <td className="ono">{orderNo(o)}</td><td><b>{o.customerName}</b></td><td>{garmentsLine(o, lang)}</td>
+              <td className="ono"><button className="linkbtn" onClick={e => { e.stopPropagation(); onOpen(o); }} aria-label={t("ऑर्डर खोलें", "Open order") + " " + orderNo(o)}>{orderNo(o)}</button></td><td><Who name={o.customerName} lang={lang} /></td><td><ItemsCell o={o} lang={lang} /></td>
               <td className={isLate(o) ? 'late-t' : ''}>{dueText(o, lang)}</td><td><StatusLine o={o} lang={lang} /></td>
               <td className="r"><Money o={o} lang={lang} /></td><td className="r"><NextButton o={o} lang={lang} /></td></tr>)}
-              {!work.length && <tr><td colSpan={7} className="empty">{t('आज के लिए कुछ बाकी नहीं।', 'Nothing pending today.')}</td></tr>}</tbody></table>
+              {!work.length && <tr><td colSpan={7} className="empty">{selectedDay ? t('इस दिन कोई डिलीवरी नहीं।','No deliveries on this date.') : t('आज के लिए कुछ बाकी नहीं।', 'Nothing pending today.')}</td></tr>}</tbody></table>
         </section>
-        <aside className="stack">
-          {briefCard}
-          {askBar}
-          <div className="card card-pad"><div className="hstack" style={{ marginBottom: 8 }}><I n="calendar" s={20} /><b>{t('इस हफ़्ते की डिलीवरी', 'Deliveries this week')}</b></div>
-            <div className="wk">{day.week.map((w, i) => { const d = new Date(now.getTime() + i * 864e5); return <button key={w.day} className={i === 0 ? 'today' : ''} onClick={() => onFilter('all')} aria-label={`${longDate(d, lang)}: ${w.count}`}>
-              <b>{w.count}</b><span className="bars">{Array.from({ length: Math.min(w.count, 8) }, (_, k) => <i key={k} />)}</span>
-              <span>{i === 0 ? t('आज', 'Today') : lang === 'hi' ? HI_DAYS_SHORT[d.getDay()] : d.toLocaleDateString('en-IN', { weekday: 'short' })}</span></button>; })}</div></div>
-        </aside>
+
       </div>
     </div>;
   }
 
   // ---- Tablet: the counter ----
-  if (counter) return <Counter day={day} lang={lang} shop={shop} head={<>{head}{askBar}<div style={{ height: 12 }} />{briefCard}<div style={{ height: 12 }} />{kpis}</>} onOpen={onOpen} />;
+  if (counter) return <Counter day={day} lang={lang} shop={shop} head={<>{head}<details className="day-summary"><summary>{t('दुकान का सारांश','Shop summary')}</summary>{kpis}{askBar}</details></>} onOpen={onOpen} />;
 
   // ---- Phone ----
   return <div className="main">
     {head}
+    {day.late.length > 0 && <List title={t('लेट', 'Late')} icon="alert" tone="late" list={day.late} lang={lang} onOpen={onOpen} />}
+    <List title={t('आज देना है', 'Due today')} icon="calendar" list={day.dueToday} lang={lang} onOpen={onOpen} empty={t('आज कोई डिलीवरी नहीं।', 'Nothing due today.')} />
+    {day.ready.filter((o) => !day.dueToday.includes(o)).length > 0 && <List title={t('तैयार, लेने आएँगे', 'Ready for pickup')} icon="ready" tone="ok" list={day.ready.filter((o) => !day.dueToday.includes(o))} lang={lang} onOpen={onOpen} />}
+    {upcoming.length > 0 && <List title={t('आगे की डिलीवरी', 'Coming up')} icon="clock" list={upcoming} lang={lang} onOpen={onOpen} />}
+    {undated.length > 0 && <List title={t('तारीख तय नहीं', 'No delivery date')} icon="calendar" list={undated} lang={lang} onOpen={onOpen} />}
+    <details className="day-summary"><summary>{t('दुकान का सारांश','Shop summary')}</summary>
     {askBar}
     <div style={{ height: 10 }} />
     <button className="card hstack" style={{ width: '100%', padding: '10px 12px', textAlign: 'left' }} onClick={say}>
@@ -109,11 +135,7 @@ export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilt
     </button>
     <div style={{ height: 10 }} />
     {kpis}
-    {day.late.length > 0 && <List title={t('लेट', 'Late')} icon="alert" tone="late" list={day.late} lang={lang} onOpen={onOpen} />}
-    <List title={t('आज देना है', 'Due today')} icon="calendar" list={day.dueToday} lang={lang} onOpen={onOpen} empty={t('आज कोई डिलीवरी नहीं।', 'Nothing due today.')} />
-    {day.ready.filter((o) => !day.dueToday.includes(o)).length > 0 && <List title={t('तैयार, लेने आएँगे', 'Ready for pickup')} icon="ready" tone="ok" list={day.ready.filter((o) => !day.dueToday.includes(o))} lang={lang} onOpen={onOpen} />}
-    {upcoming.length > 0 && <List title={t('आगे की डिलीवरी', 'Coming up')} icon="clock" list={upcoming} lang={lang} onOpen={onOpen} />}
-    {undated.length > 0 && <List title={t('तारीख तय नहीं', 'No delivery date')} icon="calendar" list={undated} lang={lang} onOpen={onOpen} />}
+    </details>
   </div>;
 }
 

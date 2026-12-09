@@ -6,7 +6,10 @@ import { upiLink } from '../lib/orders.ts';
 import { SPEECH_LANGS, type Settings } from '../app/settings.ts';
 import { sampleShop } from '../lib/workspace.ts';
 import { I } from './Icon.tsx';
+import { MyWordsCard } from './MyWords.tsx';
+import { getMyWords, setMyWords } from '../lib/words.ts';
 import { relTime, tr } from './kit.tsx';
+import { many } from '../lib/format.ts';
 import { localDay } from '../lib/schedule.ts';
 
 export const BRANDS = ['#792C4B', '#1F3A6E', '#0E5E5A', '#7A4A0E', '#2F5D2A', '#5A2A6E'];
@@ -14,7 +17,14 @@ type Snapshot = Backup & { settings: Settings };
 let beforeRestore: Snapshot | undefined;   // survives moving between screens, so a restore can be undone later
 
 export async function snapshot(s: Settings): Promise<Snapshot> {
-  return { settings: s, designs: await db.designs.toArray(), customers: await db.customers.toArray(), orders: await db.orders.toArray(), exportedAt: new Date().toISOString() };
+  return db.transaction('r', [db.photos, db.designs, db.customers, db.orders], async () => {
+    const orders = await db.orders.toArray();
+    const ids = [...new Set(orders.flatMap(o => o.items.flatMap(item => item.referencePhotoId ? [item.referencePhotoId] : [])))];
+    const found = await db.photos.bulkGet(ids);
+    const photos = found.map(p => { if (!p) throw new Error('Missing reference photo'); return p; });
+    const words = getMyWords();
+    return { settings:s, orders, photos, designs:await db.designs.toArray(), customers:await db.customers.toArray(), ...(Object.keys(words).length && { words }), exportedAt:new Date().toISOString() };
+  });
 }
 /** Saves a backup file: the phone's share sheet (WhatsApp to herself, Drive, Files) when it can, else a download. */
 export async function saveBackup(data: object, name: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
@@ -44,11 +54,13 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
     if (r !== 'cancelled') { set({ lastBackupAt: Date.now() }); setMsg({ ok: true, text: t('बैकअप बन गया। इसे फ़ोन के बाहर भी रखें (WhatsApp पर खुद को, या Drive में)।', 'Backup made. Keep a copy off this phone too (WhatsApp it to yourself, or Drive).') }); }
   };
   const replaceAll = async (b: Backup) => {
-    await db.transaction('rw', db.customers, db.orders, db.designs, async () => {
-      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear()]);
+    await db.transaction('rw', [db.photos, db.customers, db.orders, db.designs], async () => {
+      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear(), db.photos.clear()]);
+      if (b.photos?.length) await db.photos.bulkAdd(b.photos);
       await db.customers.bulkAdd(b.customers); await db.orders.bulkAdd(b.orders); await db.designs.bulkAdd(b.designs);
     });
     if (b.settings) { const { theme: _theme, accent: _accent, ...rest } = b.settings; set(rest); }
+    if (b.words) setMyWords(b.words);   // an older backup without words leaves this phone's words as they are
   };
   const restore = async (file: File) => {
     try {
@@ -57,12 +69,12 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
       const who = n.names.length ? t(` (जैसे ${n.names.join(', ')})`, ` (for example ${n.names.join(', ')})`) : '';
       const when = n.exportedAt ? t(`${n.exportedAt} का `, `from ${n.exportedAt} `) : '';
       if (!confirm(t(`${when}इस बैकअप में ${n.customers} ग्राहक${who}, ${n.orders} ऑर्डर और ${n.designs} डिज़ाइन हैं। इस फ़ोन का अभी का डेटा पहले सेव होगा, फिर बदलेगा। आगे बढ़ें?`,
-        `This backup ${when}has ${n.customers} customers${who}, ${n.orders} orders and ${n.designs} designs. The data now on this phone is saved first, then replaced. Continue?`))) return;
+        `This backup ${when}has ${many(n.customers, 'customer')}${who}, ${many(n.orders, 'order')} and ${many(n.designs, 'design')}. The data now on this phone is saved first, then replaced. Continue?`))) return;
       const current = await snapshot(s);
-      await saveBackup(current, `naap-before-restore-${today}.json`);
+      if (await saveBackup(current, `naap-before-restore-${today}.json`) === 'cancelled') return;
       await replaceAll(b);
       setBefore(current);
-      setMsg({ ok: true, text: t(`वापस आ गया: ${n.customers} ग्राहक, ${n.orders} ऑर्डर। पहले का डेटा भी सेव हो गया है।`, `Restored ${n.customers} customers and ${n.orders} orders. The previous data was saved too.`) });
+      setMsg({ ok: true, text: t(`वापस आ गया: ${n.customers} ग्राहक, ${n.orders} ऑर्डर। पहले का डेटा भी सेव हो गया है।`, `Restored ${many(n.customers, 'customer')} and ${many(n.orders, 'order')}. The previous data was saved too.`) });
     } catch (e) {
       const big = e instanceof Error && e.message === 'too-big';
       setMsg({ ok: false, text: big ? t('फ़ाइल बहुत बड़ी है। कुछ नहीं बदला।', 'The file is too large. Nothing was changed.') : t('यह फ़ाइल Naap का सही बैकअप नहीं है। कुछ नहीं बदला।', 'This file is not a valid Naap backup. Nothing was changed.') });
@@ -101,6 +113,7 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
           <fieldset className="field"><legend>{t('बोलने की भाषा', 'Speaking language')}</legend>
             <div className="seg">{SPEECH_LANGS.map((l) => <button key={l.code} type="button" aria-pressed={s.speechLang === l.code} onClick={() => set({ speechLang: l.code })}>{l.label}</button>)}</div></fieldset>
         </section>
+        <MyWordsCard lang={lang} />
         <section className="card card-pad stack">
           <h2 className="t-section">{t('बैकअप', 'Backup')}</h2>
           <p className={'t-meta' + (days === undefined || days >= 7 ? ' due-t' : '')}>{days === undefined ? t('अभी तक कोई बैकअप नहीं बना। फ़ोन खोया तो बही भी जाएगी।', 'No backup yet. If the phone is lost, the book goes with it.') : t(`आखिरी बैकअप ${relTime(s.lastBackupAt!, 'hi')}`, `Last backup ${relTime(s.lastBackupAt!, 'en')}`)}</p>
@@ -114,13 +127,14 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
           <h2 className="t-section"><I n="lock" s={20} /> {t('आपका डेटा कहाँ जाता है', 'Where your data goes')}</h2>
           <ul className="privacy">
             <li>{t('ग्राहक, ऑर्डर, नाप और पैसे सिर्फ़ इसी फ़ोन में रहते हैं। Naap के सर्वर पर कुछ नहीं रखा जाता, और दूसरे फ़ोन पर अपने-आप नहीं जाता।', 'Customers, orders, measurements and money stay only on this phone. Nothing is kept on Naap’s servers, and nothing syncs to another phone by itself.')}</li>
-            <li>{t('फिटिंग में आपकी आवाज़ पहचान के लिए Groq (अमेरिका) को जाती है और वहाँ रखी नहीं जाती। Groq व्यस्त हो तो Chrome की आवाज़ पहचान (Google) चलती है।', 'During a fitting your voice goes to Groq (USA) for recognition and is not kept there. If Groq is busy, Chrome’s recognition (Google) takes over.')}</li>
+            <li>{t('ऑनलाइन पहचान Groq या Cloudflare पर हो सकती है। ब्राउज़र अपनी आवाज़ सेवा इस्तेमाल कर सकता है। टाइप करने पर आवाज़ नहीं भेजी जाती।', 'Cloud recognition may use Groq or Cloudflare. Browser recognition can use your browser’s speech service. Typed entry sends no microphone audio.')}</li>
+            <li>{t('क्लाउड वॉइस में अस्पष्ट नाप के शब्द Groq से भी जाँचे जा सकते हैं। सुझाया नाप आपकी पुष्टि के बाद लिखा जाता है।','With cloud voice, an unclear measurement phrase can also go to Groq for a second reading. You confirm the suggestion before it enters the order.')}</li>
             <li>{t('"Naap से पूछें" ज़्यादातर सवाल फ़ोन पर ही समझता है। न समझे तो सिर्फ़ सवाल के शब्द Groq को जाते हैं; आपकी बही नहीं।', '"Ask Naap" understands most questions on the phone. If it cannot, only the words of the question go to Groq, never your book.')}</li>
             <li>{t('Naap जो बोलकर सुनाता है, वह Microsoft की आवाज़ सेवा से बनता है।', 'What Naap says aloud is made by Microsoft’s voice service.')}</li>
             <li>{t('आवाज़ के बिना भी सब कुछ टाइप करके हो सकता है।', 'Everything also works by typing, without voice.')}</li>
           </ul>
         </section>
-        {!sampleShop && <a className="btn btn-secondary" href="/?sample"><I n="store" s={20} />{t('नमूना दुकान देखें (आपकी बही अलग रहती है)', 'Open the sample shop (your book stays separate)')}</a>}
+        {!sampleShop && <a className="btn btn-secondary" href="/app?sample"><I n="store" s={20} />{t('नमूना दुकान देखें (आपकी बही अलग रहती है)', 'Open the sample shop (your book stays separate)')}</a>}
       </div>
     </div>
   </div>;

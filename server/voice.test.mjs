@@ -121,3 +121,9 @@ it('refuses a page that reached this computer under another name (DNS rebinding)
     assert.equal(await get('127.0.0.1:' + port), 200);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+it('uses one speaker for Hindi and English, so Naap sounds like the same person in both', async () => {
+  const { voiceFor } = await import('./voice.mjs');
+  const saved = process.env.NAAP_VOICE; delete process.env.NAAP_VOICE;
+  try { assert.equal(voiceFor('hi'), voiceFor('en')); } finally { if (saved !== undefined) process.env.NAAP_VOICE = saved; }
+});

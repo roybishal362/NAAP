@@ -1,12 +1,20 @@
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { Recovery } from './app/Recovery.tsx'
 
+// "/" is the website; "/app" (and everything under it) is the product. Old links "/?sample" and "/?demo" still open the app.
+const Landing = lazy(() => import('./ui/Landing.tsx').then((m) => ({ default: m.Landing })));
+const { pathname, search } = location;
+const isSite = pathname === '/' || pathname === '/index.html';
+if (isSite && /[?&](sample|demo)\b/.test(search)) location.replace('/app' + search);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Recovery><App /></Recovery>
+    {isSite && !/[?&](sample|demo)\b/.test(search)
+      ? <Suspense fallback={null}><Landing /></Suspense>
+      : <Recovery><App /></Recovery>}
   </StrictMode>,
 )
 

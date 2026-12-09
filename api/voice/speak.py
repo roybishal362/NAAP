@@ -14,7 +14,9 @@ VOICES = {
     "en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "bn-IN-TanishaaNeural", "bn-IN-BashkarNeural",
     "en-IN-NeerjaNeural", "en-IN-PrabhatNeural",
 }
-DEFAULT = {"hi": "en-US-EmmaMultilingualNeural", "en": "en-IN-NeerjaNeural", "bn": "bn-IN-TanishaaNeural"}
+# One speaker for Hindi and English (a multilingual voice): Naap sounds like the same person in both.
+ONE_VOICE = "en-US-EmmaMultilingualNeural"
+DEFAULT = {"hi": ONE_VOICE, "en": ONE_VOICE, "bn": "bn-IN-TanishaaNeural"}
 RATES = {"-10%", "+0%", "+5%", "+10%", "+15%"}
 PER_MINUTE = 40  # a fitting speaks a short sentence every few seconds at most
 HITS = {}

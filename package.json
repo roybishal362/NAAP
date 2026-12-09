@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^5.3.0",
     "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource/baskervville": "^5.3.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "express": "^5.3.0",

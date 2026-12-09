@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://youtu.be/u4luupmpEKQ"><img alt="Watch the 3-minute demo" src="https://img.shields.io/badge/demo-3%20min%20video-1A1917?style=for-the-badge"></a>
   <a href="https://naap-eight.vercel.app/"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-open-F2C230?style=for-the-badge&labelColor=1A1917"></a>
-  <img alt="166 tests passing" src="https://img.shields.io/badge/tests-166%20passing-116B34?style=for-the-badge">
+  <img alt="215 tests passing" src="https://img.shields.io/badge/tests-215%20passing-116B34?style=for-the-badge">
   <img alt="Node 22" src="https://img.shields.io/badge/node-22.x-339933?style=for-the-badge">
   <img alt="Runs with Docker, no keys needed" src="https://img.shields.io/badge/docker-no%20keys%20needed-2496ED?style=for-the-badge">
 </p>
@@ -21,7 +21,7 @@ Naap is a voice-first measurement and order book for tailors. A tailor keeps bot
 
 > **Built for:** the Wispr Flow × Scaler hackathon, *Build for Bharat*, Round 2 · **Theme:** Livelihoods and small business · **Team:** Potato_Slay
 
-**Quick links:** [Demo video](https://youtu.be/u4luupmpEKQ) · [Live app](https://naap-eight.vercel.app/) · [Sample shop](https://naap-eight.vercel.app/?sample) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Testing](#testing-and-results) · [Deploy](#deploy) · [Known limitations](#known-limitations)
+**Quick links:** [Demo video](https://youtu.be/u4luupmpEKQ) · [Live app](https://naap-eight.vercel.app/) · [Sample shop](https://naap-eight.vercel.app/app?sample) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Testing](#testing-and-results) · [Deploy](#deploy) · [Known limitations](#known-limitations)
 
 ---
 
@@ -51,6 +51,7 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 - **Naap Check.** A value that jumps from the customer's last visit, falls outside normal sizes, or breaks body proportion is questioned on its own: *"Priya जी की छाती पिछली बार साढ़े 34 थी, अब 38। सही है?"*
 
 **Built for how tailors speak**
+- **Their own words, two at a time.** *chhati, kamar, kandha, puri lambai, adhi lambai*, in Latin or Devanagari and in any spelling, plus the recognizer's usual slips ("west" for waist). A shop adds its own words in **Settings → My words**, and Naap shows the measurement back in that word. The screen names the next two measurements with believable examples; *"40, 17½"* fills both in order.
 - Hindi, Hinglish and Bengali numbers; the fractions साढ़े, सवा and पौने; and tailoring terms such as पूरी लंबाई, सीट की गोलाई, मुड्ढा, मोहरी, बाहें and झूल.
 - A repair layer corrects the common ways speech recognizers misspell tailoring Hindi (साड़े → साढ़े, हिपसाढ़े → हिप साढ़े, आज तीन → आस्तीन). It changes only tailoring vocabulary, so ordinary conversation is left alone.
 - Built for a noisy home or shop: children, a TV, a second tailor and a sewing machine. Background talk is filtered: everyday sentences, and sentences that carry numbers (a date, an age, a price, a time), leave the slip unchanged in our tests. A number said right after a measurement word is written, and stays dashed until it is read back and approved.
@@ -71,7 +72,7 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 
 **Works with no network**
 - After the first visit the app opens offline (a service worker keeps the app's files; the book is already on the phone). Recognition needs the network, so offline the tailor types.
-- A weekly reminder to make a backup, saved through the phone's share sheet (WhatsApp to herself, Drive, or Files).
+- A weekly reminder to make a backup, saved through the phone's share sheet (a WhatsApp message to yourself, Drive, or Files). The shop's own words ("My words") travel with it.
 
 **Your shop's data stays on your phone**
 - Customers, orders and measurements are stored in the browser's IndexedDB, on the device. No accounts, no analytics, no trackers.
@@ -82,7 +83,7 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 
 ## Screenshots
 
-All taken from the sample shop (`/?sample`), which keeps its own database.
+All taken from the sample shop (`/app?sample`), which keeps its own database.
 
 <table>
   <tr>
@@ -150,9 +151,10 @@ Try these links:
 
 | Link | What you see |
 | --- | --- |
-| `/?sample` | A full sample shop: 12 orders, customers with fit history, payments, a catalogue |
-| `/?demo` | The sample shop plus a scripted fitting with Naap's voice. Tap **▶ डेमो शुरू करें**, because browsers only play sound after a tap. |
-| `/` | The real book. The first visit asks for the shop's name and checks the microphone. |
+| `/` | The Naap website: a live sample fitting (a tailor's spoken line, each number landing on the garment drawing), the shop features and privacy. Every line it shows is run through the real parser by a test |
+| `/app` | The app (your own book). The first visit asks for the shop's name and checks the microphone. Each screen has its own address: `/app/orders`, `/app/customers/12`, `/app/money`, `/app/ask`… |
+| `/app?sample` | A full sample shop: 12 orders, customers with fit history, payments, a catalogue |
+| `/app?demo` | The sample shop plus a scripted fitting with Naap's voice. Tap **▶ डेमो शुरू करें**, because browsers only play sound after a tap. |
 
 The sample shop keeps its own database (`naap.demo`), so it never touches the real book. A purple band on every screen says so. Inside it, **बड़ी दुकान / ब्रांच** is a labelled preview on sample data (branches, a counter change reaching the cutter, a school uniform order split into sizes); it is not a live feature.
 
@@ -175,7 +177,7 @@ Requires Node.js 22.
 ```sh
 npm ci
 npm run dev                  # http://localhost:5173, voice API included
-npm test                     # 163 tests
+npm test                     # 212 tests
 npm run test:py              # 3 Python tests for the Vercel voice function
 npm run lint                 # 0 errors
 npm run build && npm start   # production build on http://localhost:3000
@@ -217,7 +219,7 @@ Naap's voice was tested end to end, not only the parser. The `eval/` folder hold
 | Sample book isolation, backup restore, migration from the old book, proposal flow, customer slip and catalogue save (Chrome, scripted) | 11/11, 14/14, 9/9, 7/7 and 14/14 checks pass |
 | Offline: first visit online, then reload with the network off | The app, the sample orders and the fonts load; `/api` is never served from cache (10/10 checks) |
 | Responsive check: every screen at 360, 390, 820 and 1366 px | No sideways scrolling and no page errors |
-| Automated tests (`npm test` + `npm run test:py`) | **166 passing** (163 + 3) |
+| Automated tests (`npm test` + `npm run test:py`) | **215 passing** (212 + 3) |
 | Docker build from a clean export, with no keys | Starts and serves the app, with the browser's speech service as fallback. The natural voice works. |
 
 **What these numbers do and do not show.** The strongest numbers come from synthetic speech, and the demo video is a scripted fitting with a synthetic tailor voice played into the real app. The one real recording shows the app works on real audio, and it also shows the gaps listed under [Known limitations](#known-limitations). More real fittings are the next step.

@@ -1,0 +1,156 @@
+.lp {
+  --lp-paper: #f8f6ef;
+  --lp-ink: #242529;
+  --lp-muted: #55534d;
+  --lp-brass: #826438;
+  --lp-rule: #cfc8b9;
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font: 400 16px/1.55 "Archivo Variable","Anek Devanagari Variable",system-ui,sans-serif;
+}
+.lp:lang(hi) {font-family:"Anek Devanagari Variable","Archivo Variable",sans-serif}
+.lp *, .lp *::before, .lp *::after {box-sizing:border-box}
+.lp h1,.lp h2,.lp h3,.lp p,.lp figure {margin:0}
+.lp a {color:inherit;text-decoration:none}
+.lp button {cursor:pointer}
+.lp a:focus-visible,.lp button:focus-visible {outline:3px solid #89642c;outline-offset:3px}
+.lp section[id] {scroll-margin-top:82px}
+.lp .lp-skip {position:fixed;top:8px;left:10px;z-index:100;background:white;padding:10px 18px;transform:translateY(-160%)}
+.lp .lp-skip:focus {transform:none}
+.lp-wrap {width:min(1180px,calc(100% - clamp(38px,9vw,128px)));margin-inline:auto}
+.lp-head {background:var(--lp-paper);position:sticky;top:0;z-index:30;border-bottom:1px solid var(--lp-rule)}
+.lp-bar,.lp-foot,.lp-actions,.lp-lang,.lp-options,.lp-measures {display:flex;align-items:center}
+.lp-bar {min-height:70px;gap:22px}
+.lp-bar>a:first-child {display:inline-flex;align-items:center;min-height:46px}
+.lp-bar nav {margin-left:auto;display:flex;align-items:center;gap:26px}
+.lp-bar nav a,.lp-lang button {font-size:14px}
+.lp-bar nav a,.lp-foot a {display:inline-flex;align-items:center;min-height:44px}
+.lp-bar nav a:hover,.lp-foot a:hover {text-decoration:underline;text-underline-offset:4px}
+.lp-lang {border:1px solid var(--lp-rule);border-radius:4px;overflow:hidden}
+.lp-lang button {min-width:42px;min-height:42px;color:var(--lp-muted);font-weight:600}
+.lp-lang button[aria-pressed=true] {color:var(--lp-ink);background:#e7e1d4;box-shadow:inset 0 -2px var(--lp-brass)}
+.lp a.lp-primary,.lp .lp-top-action {background:var(--lp-ink);color:#fffdf5;display:inline-flex;align-items:center;justify-content:center;gap:16px;padding:13px 20px;border-radius:5px;font-weight:550}
+.lp .lp-top-action {font-size:14px;min-height:44px;padding:8px 14px}
+.lp-primary:hover,.lp-top-action:hover {box-shadow:inset 0 -3px #b99b65}
+.lp-hero {display:grid;grid-template-columns:1.12fr .88fr;gap:clamp(20px,6vw,90px);align-items:center;min-height:min(610px,72vh);padding-block:clamp(36px,6vw,88px)}
+.lp h1,.lp h2,.lp h3 {font-family:"Baskervville",Georgia,serif;font-weight:400;letter-spacing:-.043em;text-wrap:balance}
+.lp h1 {font-size:clamp(51px,5.7vw,88px);line-height:1.01;max-width:12ch;margin:19px 0 22px}
+.lp h2 {font-size:clamp(34px,3.7vw,53px);line-height:1.12}
+.lp h3 {font-size:clamp(25px,2.15vw,31px);line-height:1.2}
+.lp:lang(hi) :is(h1,h2,h3) {font-family:"Anek Devanagari Variable",sans-serif;letter-spacing:-.015em;font-weight:520;line-height:1.25}
+.lp:lang(hi) h1 {max-width:14ch}
+.lp-lead,.lp-section p {color:var(--lp-muted);max-width:48ch}
+.lp .lp-lead {font-size:clamp(17px,1.5vw,21px);line-height:1.55}
+.lp-actions,.lp-options,.lp-measures {flex-wrap:wrap;gap:12px}
+.lp-actions {margin-top:29px;gap:24px}
+.lp-text-link {display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;font-size:15px;text-decoration:underline!important;text-decoration-color:#ac9166!important;text-underline-offset:5px}
+.lp-emblem {max-width:412px;justify-self:center;width:100%;position:relative}
+.lp-emblem img {width:100%;height:auto;display:block;mix-blend-mode:darken;mask-image:linear-gradient(to right,transparent,#000 10%,#000 90%,transparent),linear-gradient(to bottom,transparent,#000 8%,#000 92%,transparent);mask-composite:intersect}
+.lp-rule {position:relative;border-block:1px solid var(--lp-rule);background:#f0ede4}
+.lp-rule::before {content:"";position:absolute;inset:0 0 auto;height:6px;opacity:.45;background:repeating-linear-gradient(to right,#a99168 0 1px,transparent 1px 16px);pointer-events:none}
+.lp-section {padding-block:clamp(40px,6vw,86px)}
+.lp-fitting {display:grid;grid-template-columns:1fr 1.06fr;gap:clamp(26px,7vw,115px);align-items:center}
+.lp-section h2+p,.lp-section h3+p {margin-top:14px}
+.lp-options {margin-top:23px;gap:6px}
+.lp-options button,.lp-measures button {min-height:44px;padding:7px 13px;border:1px solid #c4bba9;border-radius:4px;font-size:15px;color:var(--lp-ink);background:transparent}
+.lp-options button[aria-pressed=true],.lp-measures button[aria-pressed=true] {background:var(--lp-ink);border-color:var(--lp-ink);color:white}
+.lp-expand {margin-top:6px}
+.lp-sheet {border:1px solid #c8bdab;border-radius:5px;background:#fcfaf5;overflow:hidden}
+.lp-sheet figcaption {display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 18px;border-bottom:1px solid var(--lp-rule)}
+.lp-sheet figcaption strong {font-size:19px}
+.lp-sheet figcaption span {font-size:13px;color:var(--lp-muted)}
+.lp-drawing {display:grid;place-items:center;min-height:260px;height:clamp(260px,23vw,320px);background:#f7f4eb}
+.lp-drawing svg {width:100%;height:100%;max-height:100%;min-height:0;display:block;border-radius:0}
+.lp .garment-plate {background:#393a3b;color:#e2d4ad}
+.lp-measures {padding:10px;gap:6px}
+.lp-measures button {font-size:13px;padding-inline:9px}
+.lp-measures b {font-variant-numeric:tabular-nums}
+.lp-jobs {display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(20px,4vw,64px);margin-top:32px}
+.lp-jobs article {border-top:2px solid #ac9264;padding-top:19px}
+.lp-jobs h3+p {min-height:3em}
+.lp-jobs .lp-text-link {margin-top:12px}
+.lp-org {margin-top:24px;display:inline-flex;align-items:center;gap:8px;min-height:44px;text-decoration:underline!important;text-underline-offset:4px}
+.lp-privacy .lp-wrap {display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.lp-privacy .lp-primary {margin-top:22px}
+.lp-foot {gap:25px;min-height:90px}.lp-foot img {margin-right:auto}
+/* Screen-reader-only text */
+.lp-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* The waveform from the logo: still by default, it moves only while something is being "said". */
+.lp-wave {display:inline-flex;align-items:center;gap:3px;height:20px;flex:none}
+.lp-wave i {display:block;width:3px;height:100%;border-radius:2px;background:var(--lp-brass);transform:scaleY(var(--h,.5));transform-origin:center}
+.lp-wave i:nth-child(1){--h:.4}.lp-wave i:nth-child(2){--h:.8;--w:.12s}.lp-wave i:nth-child(3){--h:1;--w:.24s}.lp-wave i:nth-child(4){--h:.62;--w:.06s}.lp-wave i:nth-child(5){--h:.34;--w:.18s}
+/* First screen: one spoken line and what it became */
+.lp-say {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:max-content;max-width:100%;margin-top:24px!important;padding:10px 16px;border:1px solid var(--lp-rule);border-radius:6px;background:#fffdf8;font-size:15px;color:var(--lp-muted)}
+.lp-say q {color:var(--lp-ink);font-style:italic;font-weight:500}
+.lp-say>svg {color:var(--lp-brass);flex:none}
+.lp-say b {color:var(--lp-ink);font-weight:650;font-variant-numeric:tabular-nums}
+/* The fitting sheet: what was said, then where each number landed */
+.lp-sheet figcaption {justify-content:flex-start;flex-wrap:wrap}
+.lp-replay {margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 11px;border:1px solid #c4bba9;border-radius:4px;background:transparent;color:var(--lp-ink);font-size:13px;font-weight:600}
+.lp-replay:disabled {opacity:.4;cursor:default}
+.lp .lp-heard {display:flex;align-items:flex-start;gap:12px;min-height:66px;padding:12px 18px;border-bottom:1px solid var(--lp-rule);background:#fffdf8;color:var(--lp-ink);font-size:15px;line-height:1.55;max-width:none}
+.lp-heard:lang(hi) {font-size:16px}
+.lp-heard .lp-wave {margin-top:2px}
+.lp-said .next {opacity:0}
+.lp-said .now mark {color:#5f4826;background:linear-gradient(transparent 58%,#ecdcb8 58%)}
+.lp-said mark {color:inherit;background:none}
+.lp-measures button:disabled {opacity:.5;cursor:default}
+/* Small, real pieces of the product beside each job */
+.lp .lp-mini {margin:18px 0 6px;padding:12px 14px;border:1px solid #dcd4c4;border-radius:6px;background:#fffdf8;font-size:14px;list-style:none;color:var(--lp-ink);max-width:none;box-shadow:0 10px 26px -20px rgba(36,37,41,.45)}
+.lp-mini-due li {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;padding:8px 0;border-top:1px solid #ece6da}
+.lp-mini-due li:first-child {border-top:0;padding-top:0}.lp-mini-due li:last-child {padding-bottom:0}
+.lp-mini-due b {font-weight:600}
+.lp-mini-due span {grid-column:1;color:var(--lp-muted);font-size:13px}
+.lp-mini-due em {grid-column:2;grid-row:1/span 2;align-self:center;font-style:normal;font-weight:600;font-size:13px}
+.lp-mini .late {color:#a33b2d}.lp-mini .ok {color:#2f6b4a}
+.lp .lp-mini-h {display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:var(--lp-ink)}
+.lp-mini-h em {font-style:normal;font-size:13px;font-weight:600}
+.lp .lp-mini-fit dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 0}
+.lp-mini-fit dl div {border:1px solid #e3dccd;border-radius:4px;padding:6px 8px}
+.lp-mini dt {font-size:12px;color:var(--lp-muted)}
+.lp-mini dd {margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.lp-mini-fit dd {font-size:18px;text-align:right}
+.lp .lp-mini-note {display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--lp-ink)}
+.lp-mini-note svg {color:#2f6b4a;flex:none}
+.lp-mini-money div {display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:4px 0}
+.lp-mini-money .due {margin-top:4px;padding-top:9px;border-top:1px dashed #cbbf9f}
+.lp-mini-money .due dt {color:#6b5230;font-weight:650;font-size:13px}
+.lp-mini-money .due dd {font-size:22px}
+@media (prefers-reduced-motion:no-preference) {
+  .lp-emblem img {animation:uncover-emblem 560ms cubic-bezier(.19,.75,.25,1) both}
+  .lp-drawing {animation:show-garment 200ms ease-out both}
+  .lp-primary svg,.lp-top-action svg {transition:transform 150ms ease-out}
+  .lp-primary:hover svg,.lp-top-action:hover svg {transform:translateX(3px)}
+  @keyframes uncover-emblem {from{opacity:.35;transform:translateY(7px)}to{opacity:1;transform:none}}
+  @keyframes show-garment {from{opacity:.65}to{opacity:1}}
+  /* First screen: the heading stays put (it is the first thing painted); the rest settles in after it. */
+  .lp-intro>:not(h1) {animation:lp-rise .7s cubic-bezier(.2,.7,.2,1) both}
+  .lp-intro>:nth-child(3) {animation-delay:.1s}.lp-intro>:nth-child(4) {animation-delay:.2s}
+  .lp-say q {animation:lp-type 1.05s steps(19,end) .6s both}
+  .lp-say>svg,.lp-say>span:last-child {animation:lp-fade .45s ease-out 1.75s both}
+  .lp-say .lp-wave i {animation:lp-wave .42s ease-in-out calc(.6s + var(--w,0s)) 5 alternate}
+  .lp-heard[data-live] .lp-wave i {animation:lp-wave .5s ease-in-out var(--w,0s) infinite alternate}
+  .lp-said>span {transition:opacity .3s ease-out,color .3s,background .3s}
+  /* A number landing on the drawing */
+  .lp .gf-active .gf-pill,.lp .gf-active .gf-val,.lp .plate-mark.selected rect,.lp .plate-mark.selected text {animation:lp-pop .45s cubic-bezier(.2,1.5,.4,1) both;transform-box:fill-box;transform-origin:center}
+  /* Sections rise in as they scroll into view (the class is added by script only when motion is allowed) */
+  .lp-motion .lp-reveal {opacity:0;transform:translateY(18px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1);transition-delay:calc(var(--i,0) * 110ms)}
+  .lp-motion .lp-reveal.in {opacity:1;transform:none}
+  .lp-mini {transition:transform .25s ease-out,box-shadow .25s ease-out}
+  .lp-jobs article:hover .lp-mini {transform:translateY(-2px);box-shadow:0 16px 30px -20px rgba(36,37,41,.5)}
+  @keyframes lp-rise {from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  @keyframes lp-type {from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+  @keyframes lp-fade {from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:none}}
+  @keyframes lp-wave {from{transform:scaleY(.3)}to{transform:scaleY(1)}}
+  @keyframes lp-pop {from{opacity:0;transform:scale(.55)}to{opacity:1;transform:scale(1)}}
+}
+@media(max-width:850px){.lp-bar nav{gap:12px}.lp-bar{gap:12px}.lp-fitting{gap:22px}.lp-hero{gap:10px}.lp-hero h1{font-size:clamp(46px,6.7vw,66px)}}
+@media(max-width:700px){
+  .lp-bar nav{display:none}.lp-lang{margin-left:auto}.lp-bar{min-height:58px}.lp-bar .naap-logo{height:28px;width:auto}
+  .lp-hero{min-height:0;grid-template-columns:1fr;padding-block:32px 14px;gap:12px}.lp h1{max-width:15ch;margin:12px 0}
+  .lp-emblem{max-width:240px}.lp-fitting,.lp-jobs,.lp-privacy .lp-wrap{grid-template-columns:1fr}
+  .lp-jobs{gap:22px}.lp-jobs h3+p{min-height:0}.lp-actions{margin-top:18px}.lp-foot{gap:16px;flex-wrap:wrap}
+}
+@media(max-width:410px){.lp-bar{gap:8px}.lp .lp-top-action{padding:7px 9px;gap:3px}.lp-wrap{width:calc(100% - 32px)}.lp-lang button{min-width:34px}.lp-top-action svg{display:none}.lp-hero h1{font-size:44px}}
+/* English page: the Devanagari on the language button uses the device font (no 700 kB web-font download for two letters). */
+.lp:lang(en) .lp-lang button:first-child {font-family:"Nirmala UI","Noto Sans Devanagari","Kohinoor Devanagari","Mangal",system-ui,sans-serif}

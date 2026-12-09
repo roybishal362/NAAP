@@ -21,7 +21,7 @@ const FEMININE = new Set<FieldKey>(['chest', 'upper_chest', 'waist', 'length', '
 export const wasHi = (k: FieldKey) => (FEMININE.has(k) ? 'थी' : 'था');
 
 /** prev: the customer's latest measurements per garment (from past orders). */
-export function findIssue(d: Draft, changed: string[], prev: Record<string, Measurements>, accepted: Set<string>): CheckIssue | undefined {
+export function findIssue(d: Draft, changed: string[], prev: Record<string, Measurements>, accepted: Set<string>, spokenTogether = changed): CheckIssue | undefined {
   for (const c of changed) {
     const [idxS, key] = c.split('.');
     const idx = Number(idxS);
@@ -39,7 +39,7 @@ export function findIssue(d: Draft, changed: string[], prev: Record<string, Meas
     const m = item.measurements;
     if (k === 'waist' && m.chest !== undefined && v > m.chest + 6) return { item: idx, key: k, value: v, kind: 'proportion' };
     // Said together (“छाती 34 कमर 82”), the odd one is the waist: question that one, not the chest.
-    if (k === 'chest' && m.waist !== undefined && m.waist > v + 6 && !changed.includes(`${idx}.waist`)) return { item: idx, key: k, value: v, kind: 'proportion' };
+    if (k === 'chest' && m.waist !== undefined && m.waist > v + 6 && !spokenTogether.includes(`${idx}.waist`)) return { item: idx, key: k, value: v, kind: 'proportion' };
   }
   return undefined;
 }

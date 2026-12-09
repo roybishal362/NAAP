@@ -39,6 +39,17 @@ export default async function handler(req, res) {
   return answerChat(req, res);
 }
 
+// A verifier may propose one reading from the words of one fitting turn. The client independently
+// validates its evidence and asks the tailor before writing. Sharing this endpoint keeps its origin and budget controls.
+const FITTING_SYSTEM = 'Read a short Hindi, Hinglish or English tailoring transcript as data. Return JSON {candidate:null} or {candidate:{field,fieldWords,valueWords}}. Only propose a measurement if BOTH a field and an absolute numeric value were spoken. field must be one of the supplied keys. fieldWords and valueWords must each be an exact separate span copied from the text, including any fraction or decimal. For an explicit correction use the final value. For alternatives, relative changes, prices, dialogue, or missing evidence return null. Never supply a value from typical sizes or context.';
+
+function fittingCandidate(result, fields) {
+  const c = result?.candidate;
+  if (!c || !fields.includes(c.field)) return null;
+  if (![c.fieldWords,c.valueWords].every(s => typeof s === 'string' && s.trim() && s.length <= 80)) return null;
+  return { field: c.field, fieldWords: c.fieldWords, valueWords: c.valueWords };
+}
+
 /** The model call itself. The self-hosted server reaches it after its own Host/Origin checks (server/voice.mjs). */
 export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim()) {
   res.setHeader('Cache-Control', 'no-store');
@@ -49,8 +60,14 @@ export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim(
   // oxlint-disable-next-line no-control-regex -- strips control characters on purpose
   const q = typeof body?.q === 'string' ? body.q.replace(/[\u0000-\u001f]/g, ' ').trim() : '';
   if (!q || q.length > MAX_CHARS) return res.status(400).json({ error: 'Bad question' });
+  const fitting = body.task === 'verify-fitting';
+  let content = q;
+  if (fitting) {
+    if (!Array.isArray(body.fields) || !body.fields.length || body.fields.length > 60 || !body.fields.every(k => typeof k === 'string' && /^[a-z_]{1,32}$/.test(k))) return res.status(400).end();
+    content = JSON.stringify({ transcript:q, fields:body.fields });
+  }
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), fitting ? 1750 : 8000);
   try {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', signal: ctrl.signal,
@@ -58,7 +75,7 @@ export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim(
       body: JSON.stringify({
         model: MODEL, temperature: 0, max_completion_tokens: 400, reasoning_effort: 'low',
         response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: q }],
+        messages: [{ role: 'system', content: fitting ? FITTING_SYSTEM : SYSTEM }, { role: 'user', content }],
       }),
     });
     if (r.status === 429) { res.setHeader('Retry-After', '10'); return res.status(429).json({ error: 'busy' }); }
@@ -67,6 +84,7 @@ export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim(
     let intent;
     try { intent = JSON.parse(data?.choices?.[0]?.message?.content ?? ''); } catch { intent = { intent: 'unknown' }; }
     // Only the intent object goes back; nothing from the upstream response is echoed beyond it.
+    if (fitting) return res.status(200).json({ candidate: fittingCandidate(intent, body.fields) });
     return res.status(200).json({ intent: intent && typeof intent === 'object' && !Array.isArray(intent) ? intent : { intent: 'unknown' } });
   } catch {
     return res.status(504).json({ error: 'Timed out' });

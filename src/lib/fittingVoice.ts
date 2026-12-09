@@ -55,6 +55,8 @@ export class FittingVoice {
   private draining?: Promise<void>;
   private queue: Promise<void> = Promise.resolve();
   private count = 0;
+  private previousClip?: { frames: Float32Array[]; end: number };
+  clearAudioContext() { this.previousClip = undefined; }
   private lastSound = Date.now();
   private browserHearing = false;
   private cloudDown = false;
@@ -69,7 +71,9 @@ export class FittingVoice {
   }
   get isActive() { return this.active; }
   get hasFailed() { return this.failed; }
-  get quiet() { return this.active && !this.paused && !this.count && !this.browserHearing && !this.segments.hearing && Date.now()-this.lastSound > 1800; }
+  // Browser recognition owns its acoustic processing. Raw capture can listen during playback on devices with AEC.
+  get canInterrupt() { return !this.browser && this.stream?.getAudioTracks()[0]?.getSettings().echoCancellation === true; }
+  get quiet() { return this.active && !this.paused && !this.count && !this.browserHearing && !this.segments.hearing && Date.now()-this.lastSound >= 660; }
   setHandlers(h: Partial<SessionHandlers>) { this.h = {...this.h,...h}; }
   async start() {
     this.active = true;
@@ -123,7 +127,7 @@ export class FittingVoice {
         const before = this.segments.hearing;
         this.segments.push(data);
         if (this.segments.hearing) {
-          this.lastSound = Date.now();
+          if (this.segments.lastFrameVoiced) this.lastSound = Date.now();
           if (this.captions && !this.captionBusy && this.segments.frameCount>=17 && this.lastSound-this.lastCaption>=850)
             void this.caption();
         }
@@ -161,7 +165,23 @@ export class FittingVoice {
   }
   private enqueue(frames: Float32Array[]) {
     const phrase=this.phrase++;
-    const body = wave(frames, this.context!.sampleRate);
+    const rate = this.context!.sampleRate;
+    const body = wave(frames, rate);
+    const end = performance.now(), start = end - (body.byteLength - 44) / (2 * rate) * 1000;
+    const prior = this.previousClip;
+    this.previousClip = frames.length <= 85 ? {frames,end} : undefined;
+    const pair = prior && start-prior.end < 2400 && frames.length+prior.frames.length <= 150 ? prior : undefined;
+    const rehear = pair || this.captions ? async (signal: AbortSignal, clip: 'single'|'paired' = 'paired') => {
+      const combined = clip === 'paired';
+      if (combined && !pair) return;
+      const endpoint = combined && this.engine === 'groq' ? 'transcribe' : this.captions ? 'caption' : undefined;
+      if (!endpoint || this.cloudDown || !this.active) return;
+      const response = await fetch('/api/voice/'+endpoint+'?lang='+this.lang.slice(0,2)+'&engine='+this.engine, {
+        method:'POST', headers:{'Content-Type':'audio/wav'}, body:combined && pair ? wave([...pair.frames,...frames],rate) : body,
+        signal:AbortSignal.any([signal,this.abort.signal])
+      });
+      if (response.ok) return (await response.json()).text as string | undefined;
+    } : undefined;
     this.count++; this.state();
     this.queue = this.queue.then(async () => {
       if (!this.cloudDown && !this.switchedLocal) this.engine = await this.engineChoice;
@@ -191,9 +211,9 @@ export class FittingVoice {
         if (r.status >= 500 && attempt < 2) { await delay(700); continue; }
         if (r.status === 429 && attempt < 40) { await delay(500); continue; }
         if (!r.ok) throw new Error('Transcription failed');
-        const {text} = await r.json();
+        const {text,uncertain} = await r.json();
         if (this.active && typeof text==='string') {
-          this.h.onFinal(text);
+          this.h.onFinal(text, uncertain === true, rehear);
           if (this.captionPhrase===phrase) this.h.onInterim('');
         }
         break;
@@ -237,6 +257,7 @@ export class FittingVoice {
     else { if (this.node) this.source?.connect(this.node); this.state(); }
   }
   stop() {
+    this.clearAudioContext();
     this.active = false; this.abort.abort(); this.browser?.stop();
     this.releaseCapture();
     this.h.onInterim(''); this.h.onState('idle');

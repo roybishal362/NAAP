@@ -1,5 +1,4 @@
-// The sample shop (?sample and ?demo). It lives in its own database (see workspace.ts) and is rebuilt on every
-// visit, so the scripted demo always starts from the same state.
+// The sample shop (?sample and ?demo). It lives in its own database (see workspace.ts) and is seeded once. Sample edits survive reloading an order.
 //
 // The data follows review/round2/slop.md §4: names in both scripts, landmark addresses the way shops note them,
 // masked phone numbers (never fake-looking sequences), tier-2 stitching rates on the customer's own cloth with
@@ -11,14 +10,9 @@ import type { Lang } from '../lib/format.ts';
 import type { Change, FitMark, Payment, Status } from '../lib/history.ts';
 import { newUid, STAGES } from '../lib/history.ts';
 import type { Item } from '../lib/parse.ts';
-import { dropUnsaved } from '../lib/unsaved.ts';
 import { sampleShop } from '../lib/workspace.ts';
 
-export const SAMPLE_SHOP = {
-  hi: { shopName: 'तारा टेलर्स', tailorName: 'तारा देवी', shopAddress: 'दुकान 7, काली मंदिर के सामने, मेन रोड' },
-  en: { shopName: 'Tara Tailors', tailorName: 'Tara Devi', shopAddress: 'Shop 7, opposite Kali Mandir, Main Road' },
-  shopPhone: '98••• ••417',
-};
+import { SAMPLE_SHOP } from './settings.ts';
 
 type Two = [hi: string, en: string];
 const astar = (m: number): Material => ({ name: 'अस्तर · Astar (lining)', quantity: m, unit: 'm', rate: 70 });
@@ -87,10 +81,9 @@ const designs = (lang: Lang): Omit<Design, 'id'>[] => {
 
 const DAY = 864e5;
 
-/** Rebuilds the sample shop. Refuses to run anywhere except the sample database. */
+/** Initializes an empty sample shop. Refuses to run anywhere except the sample database. */
 export async function seedSampleShop(lang: Lang = 'hi') {
   if (!sampleShop) throw new Error('The sample shop has its own database; refusing to write to a real book');
-  dropUnsaved();
   const now = Date.now();
   const iso = (days: number) => { const d = new Date(now + days * DAY); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
   const pick = (t?: Two) => t && (lang === 'hi' ? t[0] : t[1]);
@@ -98,7 +91,8 @@ export async function seedSampleShop(lang: Lang = 'hi') {
   const inShop = (at: number) => { const d = new Date(at); const h = d.getHours(); if (h < 10 || h >= 20) d.setHours(10 + (Math.floor(at / 3.6e6) % 9)); return Math.min(d.getTime(), now - 6e5); };
   const ordered = (ats: number[]) => ats.map(inShop).reduce<number[]>((l, a) => [...l, l.length ? Math.max(a, l[l.length - 1] + 6e4) : a], []);
   await db.transaction('rw', db.customers, db.orders, db.designs, async () => {
-    await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear()]);
+    // The transaction serializes concurrent first opens. Existing sample orders and their printed IDs survive refresh.
+    if (await db.customers.count() || await db.orders.count() || await db.designs.count()) return;
     await db.designs.bulkAdd(designs(lang).map((d) => ({ ...d, updatedAt: now - d.updatedAt })));
     for (const r of ROWS) {
       const c = await upsertCustomer(pick(r.name)!, r.phone, undefined, { address: pick(r.address), homeName: pick(r.knownAs) });
@@ -114,13 +108,51 @@ export async function seedSampleShop(lang: Lang = 'hi') {
     }
     // Priya's previous blouse: first fitting, a trial alteration (waist loose), then marked as fitting well.
     // The ?demo Naap Check and the repeat fitting start from this history.
-    const priya = await db.customers.where('key').equals((await db.customers.toArray()).find((c) => /priya|प्रिया/i.test(c.name))!.key).first();
+    const priya = (await db.customers.toArray()).find(c => /priya|प्रिया/i.test(c.name))!;
     const [booked, cut, stitch, trial, done] = ordered([now - 34 * DAY, now - 31 * DAY, now - 29 * DAY, now - 24 * DAY, now - 22 * DAY]);
+    const recorded = inShop(now - DAY);
+    await db.orders.add({
+      customerId: priya.id!, customerName: priya.name, phone: priya.phone, address: priya.address,
+      studio: { ...SAMPLE_SHOP[lang], shopPhone: SAMPLE_SHOP.shopPhone },
+      uid: 'sample-priya-kurti', status: 'new', createdAt: recorded, updatedAt: recorded, delivery: iso(2), price: 500,
+      statusHistory: [{ status: 'new', at: recorded }],
+      items: [{ garment: 'kurti', measurements: { shoulder: 14, chest: 36, length: 42, sleeve_length: 12 },
+        requirements: { sleeve: 'elbow' }, decisions: [
+          { id: 'sample-sleeve-price', kind: 'discussion', at: recorded, text: pick(['पूरी बाजू का दाम पूछा', 'Asked about the price of full sleeves'])! },
+          { id: 'sample-pocket-depth', kind: 'question', at: recorded, text: pick(['बाईं जेब कितनी गहरी रखें?', 'How deep should the left pocket be?'])! }
+        ] }]
+    });
     const changes: Change[] = [{ at: trial, item: 0, field: 'waist', from: 29, to: 28.5, source: 'tap', reason: lang === 'hi' ? 'ट्रायल में कमर ढीली' : 'Waist loose at the trial' }];
     const fitted: FitMark[] = [{ item: 0, at: done }];
-    await db.orders.add({ customerId: priya!.id!, customerName: priya!.name, phone: priya!.phone, address: priya!.address, studio: { ...SAMPLE_SHOP[lang], shopPhone: SAMPLE_SHOP.shopPhone },
+    await db.orders.add({ customerId: priya.id!, customerName: priya.name, phone: priya.phone, address: priya.address, studio: { ...SAMPLE_SHOP[lang], shopPhone: SAMPLE_SHOP.shopPhone },
       items: [blouse(PRIYA_BLOUSE, ['अस्तर वाला ब्लाउज़', 'Blouse with astar'], { sleeve: 'short', lining: 'yes' })], price: 450, materials: [astar(1)], advance: 450,
       status: 'delivered', delivery: iso(-22), createdAt: booked, updatedAt: done, uid: newUid(), changes, fitted,
       statusHistory: [{ at: booked, status: 'new' }, { at: cut, status: 'cutting' }, { at: stitch, status: 'stitching' }, { at: trial, status: 'ready' }, { at: done, status: 'delivered' }] });
+  });
+}
+
+/**
+ * Switching language inside the sample shop re-labels it (names, addresses, catalogue) without touching anything the
+ * visitor did there: payments, statuses and measurements stay as they are.
+ */
+export async function relocalizeSample(lang: Lang) {
+  if (!sampleShop) return;
+  const pick = (t?: Two) => t && (lang === 'hi' ? t[0] : t[1]);
+  const shop = { ...SAMPLE_SHOP[lang], shopPhone: SAMPLE_SHOP.shopPhone };
+  await db.transaction('rw', db.customers, db.orders, db.designs, async () => {
+    const customers = await db.customers.toArray();
+    for (const r of ROWS) {
+      const c = customers.find((x) => x.name === r.name[0] || x.name === r.name[1]);
+      if (!c) continue;
+      const patch = { name: pick(r.name)!, address: pick(r.address), homeName: pick(r.knownAs) };
+      await db.customers.update(c.id!, patch);
+      await db.orders.where('customerId').equals(c.id!).modify((o: Order) => { o.customerName = patch.name; o.address = patch.address; o.homeName = patch.homeName; o.studio = shop; });
+    }
+    const rows = await db.designs.orderBy('id').toArray();
+    const original = designs(lang === 'en' ? 'hi' : 'en');
+    for (const [i, translated] of designs(lang).entries()) {
+      const row = rows.find(d => d.title === original[i].title && d.description === original[i].description);
+      if (row?.id) await db.designs.update(row.id, { title: translated.title, description: translated.description });
+    }
   });
 }

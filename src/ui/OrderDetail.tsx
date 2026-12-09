@@ -1,3 +1,9 @@
+import { GarmentNotes, DecisionRow } from '../app/GarmentNotes.tsx';
+import { OrderReference } from '../app/GarmentReference.tsx';
+import { GarmentFigure } from '../app/GarmentFigure.tsx';
+import { agreedAnswer, decisionLine, isAgreed } from '../lib/decisions.ts';
+import { Logo } from './logo.tsx';
+import type { Item } from '../lib/parse.ts';
 // The order: where it is, what's being made, the money, the customer's fit history, the cutter sheet, every change.
 // Three postures: full page (phone), drawer (laptop), counter (tablet). Every write has undo.
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -15,6 +21,7 @@ import type { FieldKey } from '../lib/vocab.ts';
 import { I } from './Icon.tsx';
 import { Num, relTime, Sheet, STATUS_ICON, statusWord, tr, useToast } from './kit.tsx';
 import type { Shop } from './types.ts';
+import { nm } from '../lib/names.ts';
 
 /** Change the status with a timeline entry and an undo toast. */
 export function useStatusChange(lang: Lang) {
@@ -22,7 +29,7 @@ export function useStatusChange(lang: Lang) {
   const t = tr(lang);
   return useCallback(async (o: Order, status: Status) => {
     const next = await changeOrder(o.id!, (x) => setStatus(x, status));
-    toast({ text: t(`${o.customerName}: ${statusWord(status, lang)}`, `${o.customerName}: ${statusWord(status, lang)}`), undo: async () => { await changeOrder(o.id!, (x) => x.status === status ? undoStatus(x) : x); } });
+    toast({ text: t(`${nm(o.customerName, lang)}: ${statusWord(status, lang)}`, `${nm(o.customerName, lang)}: ${statusWord(status, lang)}`), undo: async () => { await changeOrder(o.id!, (x) => x.status === status ? undoStatus(x) : x); } });
     return next;
   }, [toast, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 }
@@ -41,7 +48,6 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
   const [pay, setPay] = useState(false);
   const [edit, setEdit] = useState<{ item: number; key: FieldKey } | null>(null);
   const [bill, setBill] = useState(false);
-  const [ask, setAsk] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [design, setDesign] = useState<{ item: number; input: DesignInput } | null>(null);
   const [savedDesigns, setSavedDesigns] = useState<number[]>([]);
@@ -53,7 +59,9 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
   const late = isLate(o);
   const next = nextStatus(o.status);
   const lastChange = o.statusHistory && o.statusHistory.length > 1 ? o.statusHistory[o.statusHistory.length - 1] : undefined;
-  const openQs = (o.questions ?? []).filter((q) => !q.doneAt);
+  const updateGarment = async (i: number, editItem: (item: Item) => Item) => {
+    await changeOrder(id, current => ({ ...current, updatedAt: Date.now(), items: current.items.map((item,index) => i === index ? editItem(item) : item) }), o.updatedAt);
+  };
 
   const markDelivered = async () => { await change(o, 'delivered'); if (bal > 0) setPay(true); };
   const primary = next === 'delivered' ? <button className="btn btn-primary btn-lg" onClick={markDelivered}><I n="delivered" s={20} />{t('दे दिया', 'Delivered')}{bal > 0 && <span className="num"> · {money(bal)}</span>}</button>
@@ -65,7 +73,7 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
     {mode !== 'page' && <div className="hstack"><span className="ono">{orderNo(o)} · {t('लिया', 'booked')} {new Date(o.createdAt).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: lang === 'hi' ? 'long' : 'short' })}</span><span className="spacer" />
       {onOpenFull && <button className="btn btn-quiet btn-sm" onClick={onOpenFull}><I n="split" s={18} />{t('पूरा पेज', 'Full page')}</button>}
       {onClose && <button className="btn btn-quiet btn-sm" onClick={onClose}><I n="close" s={18} />{t('बंद', 'Close')}</button>}</div>}
-    <h1 className="t-title"><button className="linkbtn" onClick={() => onCustomer?.(o.customerId)} style={{ font: 'inherit' }}>{o.customerName}</button>{o.homeName && <span className="t-meta"> · {o.homeName}</span>}</h1>
+    <h1 className="t-title"><button className="linkbtn" onClick={() => onCustomer?.(o.customerId)} style={{ font: 'inherit' }}>{nm(o.customerName, lang)}</button>{o.homeName && <span className="t-meta"> · {o.homeName}</span>}</h1>
     <p className="t-meta">{[o.phone, o.address].filter(Boolean).join(' · ')}</p>
     <div className="hstack">
       {o.phone && !/•/.test(o.phone) && <a className="btn btn-secondary btn-sm" href={'tel:' + o.phone.replace(/[^\d+]/g, '')}><I n="phone" s={18} />{t('फ़ोन', 'Call')}</a>}
@@ -87,9 +95,10 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
   </section>;
 
   const message = o.status === 'ready' ? readyMessage(o, shop, lang)
-    : t(`*${shop.shopName}*\n${o.customerName} जी, ${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ट्रायल के लिए तैयार ${hiAgree(o).hai}। कृपया दुकान आ जाइए।`, `*${shop.shopName}*\n${o.customerName}, your ${garmentsLine(o, 'en').toLowerCase()} is ready for a trial. Please come to the shop.`);
+    : t(`*${shop.shopName}*\n${nm(o.customerName, lang)} जी, ${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ट्रायल के लिए तैयार ${hiAgree(o).hai}। कृपया दुकान आ जाइए।`, `*${shop.shopName}*\n${nm(o.customerName, lang)}, your ${garmentsLine(o, 'en').toLowerCase()} is ready for a trial. Please come to the shop.`);
   // The customer's own copy (the old "saved" receipt): measurements, bill, every payment and the balance.
-  const slip = receiptText({ ...o, studio: o.studio ?? shop }, shop.shopName || 'Naap', orderNo(o));
+  const slipShop = o.studio ?? shop;
+  const slip = receiptText({ ...o, customerName: nm(o.customerName, lang), homeName: undefined, studio: { ...slipShop, shopName: nm(slipShop.shopName, lang), tailorName: nm(slipShop.tailorName, lang) } }, nm(shop.shopName, lang) || 'Naap', orderNo(o));
   const readyCard = (o.status === 'ready' || o.status === 'trial') && <section className="card card-pad stack">
     <b className="hstack"><I n="wa" s={20} />{o.status === 'ready' ? t('ग्राहक को बताएँ कि तैयार है', 'Tell the customer it is ready') : t('ट्रायल के लिए बुलाएँ', 'Call for the trial')}</b>
     <div className="wa-msg">{message}</div>
@@ -109,22 +118,19 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
         <div className="hstack"><b className="t-section">{garmentLabel(it.garment, lang)}</b>{it.catalogueTitle && <span className="t-meta">{it.catalogueTitle}</span>}<span className="spacer" />
           {fit ? <span className="chip chip-ok"><I n="check" />{t('फ़िट बैठा', 'Fitted well')}</span>
             : STAGES.indexOf(o.status) >= STAGES.indexOf('trial') && <button className="btn btn-secondary btn-sm" onClick={() => void changeOrder(o.id!, (x) => markFitted(x, i))}><I n="check" s={16} />{t('फ़िट बैठा', 'Fitted well')}</button>}</div>
-        <div className="cells">{keys.map((k) => { const v = it.measurements[k]; return <button key={k} className={'cell' + (v === undefined ? ' empty' : changed.has(k) ? ' changed' : '')} onClick={() => setEdit({ item: i, key: k })} aria-label={`${fieldLabel(k, lang)} ${v ?? ''}, ${t('बदलें', 'edit')}`}>
-          <span className="c-lbl">{fieldLabel(k, lang)}{changed.has(k) && <span className="tag">{t('बदला', 'changed')}</span>}</span><span className="c-val"><Num v={v} /></span></button>; })}</div>
+        <div className="item-fig">{it.garment && <GarmentFigure garment={it.garment} values={it.measurements} sleeve={it.requirements?.sleeve} notes={it.decisions} lang={lang} width={190} onPick={(k) => setEdit({ item: i, key: k })} />}
+          <div className="cells">{keys.map((k) => { const v = it.measurements[k]; return <button key={k} className={'cell' + (v === undefined ? ' empty' : changed.has(k) ? ' changed' : '')} onClick={() => setEdit({ item: i, key: k })} aria-label={`${fieldLabel(k, lang)} ${v ?? ''}, ${t('बदलें', 'edit')}`}>
+          <span className="c-lbl">{fieldLabel(k, lang)}{changed.has(k) && <span className="tag">{t('बदला', 'changed')}</span>}</span><span className="c-val"><Num v={v} /></span></button>; })}</div></div>
         {(it.design || requirementLines(it.requirements, lang).length > 0) && <p className="t-body ink2">{[it.design, ...requirementLines(it.requirements, lang)].filter(Boolean).join(' · ')}</p>}
+        <GarmentNotes item={it} lang={lang} update={editItem=>updateGarment(i,editItem)}/>
+        <OrderReference item={it} lang={lang} update={editItem=>updateGarment(i,editItem)}/>
         <FitTable orders={others} garment={it.garment} current={o} item={i} lang={lang} />
       </div>;
     })}
-    <div className="card card-pad stack" style={{ gap: 8 }}>
-      <b className="hstack"><I n="check-q" s={20} />{t('पूछना है (अभी तय नहीं)', 'Still to agree')}</b>
-      {(o.questions ?? []).map((q) => <div key={q.at} className="hstack">
-        <span className={q.doneAt ? 'muted' : 'chip chip-chalk'} style={q.doneAt ? { textDecoration: 'line-through' } : undefined}>{q.text}</span>{q.answer && <span>→ {q.answer}</span>}<span className="spacer" />
-        {!q.doneAt && <button className="btn btn-quiet btn-sm" onClick={() => { const answer = prompt(t('क्या तय हुआ?', 'What was agreed?')) ?? undefined; void changeOrder(o.id!, (x) => ({ ...x, updatedAt: Date.now(), questions: (x.questions ?? []).map((y) => y.at === q.at ? { ...y, doneAt: Date.now(), answer: answer?.trim() || undefined } : y) })); }}><I n="check" s={16} />{t('तय हुआ', 'Agreed')}</button>}
-      </div>)}
-      <form className="hstack" onSubmit={(e) => { e.preventDefault(); const text = ask.trim(); if (!text) return; void changeOrder(o.id!, (x) => ({ ...x, updatedAt: Date.now(), questions: [...(x.questions ?? []), { at: Date.now(), text: text.slice(0, 300) }] })); setAsk(''); }}>
-        <label className="search" style={{ flex: 1 }}><span className="sr">{t('नया सवाल', 'New question')}</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t('जैसे: जेब की गहराई?', 'e.g. pocket depth?')} /></label>
-        <button className="btn btn-secondary btn-sm"><I n="plus" s={16} />{t('जोड़ें', 'Add')}</button></form>
-    </div>
+    {!!o.questions?.length && <section className="card card-pad garment-notes"><h3>{t('पूरे ऑर्डर की बातें','Whole-order notes')}</h3>
+      {o.questions.map((q,idx)=><DecisionRow key={idx} note={q} lang={lang} onResolve={async answer => {
+        await changeOrder(id,x=>({...x,updatedAt:Date.now(),questions:x.questions?.map((v,n)=>n===idx && v.at===q.at ? agreedAnswer(v,answer) : v)}));
+      }}/>)}</section>}
   </section>;
 
   const ledger = <section className="card card-pad stack">
@@ -145,13 +151,17 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
 
   const cutter = <section className="card card-pad stack">
     <div className="hstack"><b className="hstack t-section"><I n="scissors" s={20} />{t('कारीगर के लिए', 'For the cutter')}</b><span className="spacer" /><button className="btn btn-secondary btn-sm" onClick={() => print()}><I n="print" s={18} />{t('कटिंग पर्ची छापो', 'Print cutter sheet')}</button></div>
-    <div className="cutter printme">{o.items.map((it, i) => <div key={i} style={{ marginBottom: 10 }}>
+    <div className="cutter printme"><div className="cutter-brand"><Logo size={24} word print/><b>{t('कटिंग पर्ची','Cutter sheet')}</b></div>{o.items.map((it, i) => <div key={i} style={{ marginBottom: 10 }}>
       <div className="chd"><span>{orderNo(o)} · {garmentLabel(it.garment, lang)}{o.items.length > 1 ? ` (${i + 1}/${o.items.length})` : ''}</span><span>{o.delivery ? fmtDate(o.delivery, lang) : ''}</span></div>
+      {it.garment==='kurti' && <GarmentFigure garment="kurti" sleeve={it.requirements?.sleeve} notes={it.decisions} values={it.measurements} lang={lang}/>}
+      <h3 className="cut-unit">{t('नाप · इंच', 'Measurements · inches')}</h3>
       <div className="cgrid">{(Object.entries(it.measurements) as [FieldKey, number][]).map(([k, v]) => <div key={k}><span>{fieldLabel(k, lang)}</span><b><Num v={v} /></b></div>)}</div>
       {(it.design || requirementLines(it.requirements, lang).length > 0) && <p style={{ marginTop: 6 }}>{[it.design, ...requirementLines(it.requirements, lang)].filter(Boolean).join(' · ')}</p>}
+      {it.referenceDetail && <p>{t('फ़ोटो का विवरण · ','Photo detail · ')}{it.referenceDetail}</p>}
+      {it.decisions?.filter(n=>n.kind==='question').map(n=><p key={n.id} className={isAgreed(n)?'agreed-cut':'open'}>{decisionLine(n,lang)}</p>)}
     </div>)}
-      {openQs.length > 0 && <div className="open"><b>{t('अभी तय नहीं, पूछकर काटें: ', 'Not agreed yet, ask before cutting: ')}</b>{openQs.map((q) => q.text).join(' · ')}</div>}
-      <p className="t-meta" style={{ marginTop: 6 }}>{t('इस पर्ची पर दाम और फ़ोन नंबर नहीं छपते।', 'No prices or phone numbers on this sheet.')}</p>
+      {o.questions?.map((q,i)=><p key={i} className={isAgreed(q)?'agreed-cut':'open'}>{t('पूरा ऑर्डर · ','Whole order · ')}{decisionLine(q,lang)}</p>)}
+      <p className="t-meta noprint" style={{ marginTop: 6 }}>{t('इस पर्ची पर दाम और फ़ोन नंबर नहीं छपते।', 'No prices or phone numbers on this sheet.')}</p>
     </div>
   </section>;
 
@@ -191,7 +201,9 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
       {readyCard}</div>{sheets}</div>;
 
   return <div className={mode === 'drawer' ? 'card-pad stack' : 'main stack'} style={{ gap: 16 }}>
-    {head}{stepper}{readyCard}{ledger}{items}{cutter}{timeline}{more}{actions}{sheets}
+    {head}{stepper}{items}{actions}{readyCard}{cutter}{ledger}
+    <details><summary className="order-summary">{t('ऑर्डर का इतिहास','Order history')}</summary>{timeline}</details>
+    <details><summary className="order-summary">{t('ऑर्डर के अन्य विकल्प','More order actions')}</summary>{more}</details>{sheets}
   </div>;
 }
 
@@ -229,7 +241,7 @@ function History({ o, lang }: { o: Order; lang: Lang }) {
   (o.payments ?? []).forEach((p) => ev.push({ at: p.at, dot: 'money', icon: 'rupee', what: <>{p.amount < 0 ? t('वापस किए ', 'Refunded ') + money(-p.amount) : money(p.amount) + t(' मिले', ' received')} <span className="via">{payMethodLabel(p.method, lang)}</span></> }));
   (o.changes ?? []).filter((c) => c.at > o.createdAt).forEach((c) => ev.push({ at: c.at, dot: 'edit', icon: 'edit', what: <>{garmentLabel(o.items[c.item]?.garment, lang)} · {fieldLabel(c.field, lang)} <span className="delta"><s>{c.from ?? '—'}</s> → {c.to ?? '—'}</span> <span className="via">{c.source === 'voice' ? t('बोलकर', 'by voice') : c.source === 'repeat' ? t('पिछले नाप से', 'from last fit') : t('हाथ से', 'by hand')}</span>{c.reason && <span className="t-meta"> · {c.reason}</span>}</> }));
   (o.fitted ?? []).forEach((f) => ev.push({ at: f.at, dot: 'ok', icon: 'check', what: <>{garmentLabel(o.items[f.item]?.garment, lang)} {t('फ़िट बैठा', 'fitted well')}</> }));
-  (o.questions ?? []).forEach((q) => { ev.push({ at: q.at, dot: '', icon: 'check-q', what: <>{t('पूछना है: ', 'To agree: ')}{q.text}</> }); if (q.doneAt) ev.push({ at: q.doneAt, dot: 'ok', icon: 'check', what: <>{t('तय हुआ: ', 'Agreed: ')}{q.text}{q.answer && ` → ${q.answer}`}</> }); });
+  (o.questions ?? []).forEach((q) => { ev.push({ at: q.at, dot: '', icon: 'check-q', what: <>{t('पूछना है: ', 'To agree: ')}{q.text}</> }); if (isAgreed(q)) ev.push({ at: q.doneAt!, dot: 'ok', icon: 'check', what: <>{t('तय हुआ: ', 'Agreed: ')}{q.text}{q.answer && ` → ${q.answer}`}</> }); });
   if (o.sharedAt) ev.push({ at: o.sharedAt, dot: '', icon: 'wa', what: t('ग्राहक को WhatsApp भेजा', 'WhatsApp sent to the customer') });
   const fittingLog = (o.changes ?? []).filter((c) => c.at <= o.createdAt);
   ev.sort((a, b) => b.at - a.at);
@@ -255,13 +267,13 @@ function PaySheet({ o, lang, onClose }: { o: Order; lang: Lang; onClose: () => v
     const value = refund ? -n : n;
     const at = Date.now();
     await changeOrder(o.id!, (x) => addPayment(x, value, at, method));
-    toast({ text: refund ? t(`${money(n)} वापस किए`, `Refunded ${money(n)}`) : t(`${o.customerName} से ${money(n)} मिले`, `Received ${money(n)} from ${o.customerName}`),
+    toast({ text: refund ? t(`${money(n)} वापस किए`, `Refunded ${money(n)}`) : t(`${nm(o.customerName, lang)} से ${money(n)} मिले`, `Received ${money(n)} from ${nm(o.customerName, lang)}`),
       undo: () => changeOrder(o.id!, (x) => ({ ...x, payments: (x.payments ?? []).filter((p) => p.at !== at), updatedAt: Date.now() })).then(() => {}) });
     onClose();
   };
   return <Sheet title={refund ? t('पैसा वापस', 'Refund') : t('₹ मिले', 'Money received')} onClose={onClose}>
     <div className="stack">
-      <p className="t-meta">{o.customerName} · {orderNo(o)} · {t('बाकी ', 'Balance ')}<b className="num">{money(Math.max(0, bal))}</b></p>
+      <p className="t-meta">{nm(o.customerName, lang)} · {orderNo(o)} · {t('बाकी ', 'Balance ')}<b className="num">{money(Math.max(0, bal))}</b></p>
       <label className="field">{t('कितने रुपये', 'Amount (₹)')}<input className="bignum" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></label>
       <div className="seg" role="group" aria-label={t('कैसे मिले', 'How')}>{(['cash', 'upi', 'other'] as PaymentMethod[]).map((m) => <button key={m} aria-pressed={method === m} onClick={() => setMethod(m)}>{payMethodLabel(m, lang)}</button>)}</div>
       <label className="check"><input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />{t('यह पैसा ग्राहक को वापस किया', 'This is a refund to the customer')}</label>

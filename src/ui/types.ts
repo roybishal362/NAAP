@@ -7,7 +7,7 @@ export interface Shop { shopName: string; tailorName?: string; shopPhone?: strin
 export type Screen =
   | { name: 'today'; filter?: OrdersFilter } | { name: 'orders'; filter?: OrdersFilter } | { name: 'order'; id: number }
   | { name: 'customers'; query?: string } | { name: 'customer'; id: number } | { name: 'money' } | { name: 'ask'; q?: string }
-  | { name: 'settings' } | { name: 'catalogue' } | { name: 'showroom' } | { name: 'preview' } | { name: 'more' }
+  | { name: 'settings' } | { name: 'catalogue' } | { name: 'showroom' } | { name: 'preview'; section?: 'branches' | 'uniforms' } | { name: 'more' }
   | { name: 'fitting'; initial?: Draft; demo?: string[]; key: number; autoStart?: boolean };
 
 export type OrdersFilter = 'all' | 'open' | 'collect' | 'due' | 'ready' | 'late' | 'week';

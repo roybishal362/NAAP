@@ -82,3 +82,9 @@ test('a tampered history refuses the whole file instead of losing part of it', (
   const odd = readBackup(JSON.stringify({ ...good, orders: [{ ...o, uid: '<script>' }] }));
   assert.notEqual(odd.orders[0].uid, '<script>', 'a malformed id is replaced, never stored');
 });
+
+test("the shop's own words travel with the backup, cleaned like everything else", () => {
+  const b = readBackup(JSON.stringify({ ...good, words: { chest: { also: ['dhad', ' dhad ', 'x'.repeat(90)], show: { hi: 'घेरा' } }, hack: { also: ['y'] }, waist: 'no' } }));
+  assert.deepEqual(b.words, { chest: { also: ['dhad', 'x'.repeat(40)], show: { hi: 'घेरा', en: undefined } } });
+  assert.equal(readBackup(JSON.stringify(good)).words, undefined);
+});

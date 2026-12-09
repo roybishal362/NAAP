@@ -96,3 +96,11 @@ describe('fitting log', async () => {
     assert.deepEqual(originalMeasurements(saved, 0), { chest: 34 });
   });
 });
+
+it('repeating a fit uses the snapshot on the date it was marked good, even after a later alteration', () => {
+  const fitted = markFitted(upgradeOrder(order()), 0, T0 + day);
+  const altered = editMeasurements(fitted,0,{chest:36,waist:30,sleeve_length:10},'tap',T0+2*day,'Different sleeve for this visit');
+  assert.deepEqual(repeatBase([altered],'blouse')?.measurements, {chest:34.5,waist:29,sleeve_length:8});
+  assert.deepEqual(fitHistory([altered],'blouse').at(-1)?.measurements,altered.items[0].measurements);
+  assert.equal(repeatBase([altered],'kurti'),undefined);
+});

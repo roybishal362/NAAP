@@ -1,0 +1,63 @@
+/* Garment pictures, in the Naap brand: charcoal lines, a brass mark for the measurement being asked for,
+   chalk blue only for values not yet confirmed (red and green stay reserved for order status). */
+:root { --gf-ink: #242529; --gf-accent: #d9c394; --gf-deep: #826438; }
+.gf { display: block; overflow: visible; }
+.gf .g-fill { fill: #FFFFFF; stroke: var(--gf-ink); stroke-width: 1.8; stroke-linejoin: round; }
+.gf .g-inner { fill: #E9E4D8; stroke: var(--gf-ink); stroke-width: 1.4; }
+.gf .g-line { fill: none; stroke: var(--gf-ink); stroke-width: 1.4; stroke-linecap: round; }
+.gf .g-stitch { fill: none; stroke: #9A9486; stroke-width: 1; stroke-dasharray: 3 3; }
+.gf .g-crease { fill: none; stroke: #D4CEC0; stroke-width: 1; }
+.gf .g-slit { stroke: var(--gf-ink); stroke-width: 2.4; }
+.gf .g-btn { fill: var(--gf-ink); }
+.gf-thumb { flex: none; }
+.gf-thumb .g-fill { stroke-width: 7; fill: #fff; }
+.gf-thumb .g-inner { stroke-width: 6; }
+.gf-thumb .g-line { stroke-width: 6; }
+.gf-thumb .g-stitch, .gf-thumb .g-crease, .gf-thumb .g-btn { display: none; }
+.gf-thumb .g-slit { stroke-width: 9; }
+
+.gf-mark { cursor: default; outline: none; }
+.gf-mark[role=button] { cursor: pointer; }
+.gf-halo { stroke: #fff; stroke-width: 5; stroke-linecap: round; opacity: .9; fill: none; }
+.gf-dim { fill: none; stroke-width: 2; stroke-linecap: round; }
+.gf-end { fill: currentColor; }
+.gf-pill { fill: #fff; stroke-width: 1.5; }
+.gf-val { font: 700 10.5px/1 var(--font-sans, system-ui), system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.gf-taken { color: var(--gf-ink); } .gf-taken .gf-dim { stroke: var(--gf-ink); } .gf-taken .gf-pill { stroke: var(--gf-ink); fill: #fff; } .gf-taken .gf-val { fill: var(--gf-ink); }
+.gf-carried { color: #2B4FB8; } .gf-carried .gf-dim { stroke: #2B4FB8; stroke-dasharray: 5 3; } .gf-carried .gf-pill { stroke: #6F8BDB; fill: #EEF2FC; stroke-dasharray: 3 2; } .gf-carried .gf-val { fill: #2B4FB8; }
+.gf-empty { color: #B9B2A3; } .gf-empty .gf-dim { stroke: #C9C2B3; stroke-dasharray: 4 4; stroke-width: 1.5; } .gf-empty .gf-pill { stroke: #C9C2B3; fill: #fff; } .gf-empty .gf-val { fill: #A39C8F; } .gf-empty .gf-end { display: none; }
+.gf-active { color: var(--gf-ink); } .gf-active .gf-dim { stroke: var(--gf-accent); stroke-width: 4; } .gf-active .gf-halo { stroke: var(--gf-ink); stroke-width: 7; opacity: 1; }
+.gf-active .gf-pill { fill: var(--gf-accent); stroke: var(--gf-ink); stroke-width: 1.8; } .gf-active .gf-val { fill: var(--gf-ink); } .gf-active .gf-end { fill: var(--gf-accent); stroke: var(--gf-ink); stroke-width: 1.4; }
+.gf-active .gf-pill { animation: gf-pulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes gf-pulse { 50% { transform: scale(1.14); } }
+@media (prefers-reduced-motion: reduce) { .gf-active .gf-pill { animation: none; } }
+.gf-mark[role=button]:hover .gf-pill, .gf-mark:focus-visible .gf-pill { stroke-width: 2.4; }
+.gf-mark:focus-visible .gf-dim { stroke-width: 3; }
+
+/* Picker: a picture card per garment. */
+.garment-picker button.gp { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 76px; min-height: 104px; padding: 8px 6px 8px; border-radius: 14px; font-size: 14px; line-height: 1.15; }
+.garment-picker button.gp .gf-thumb { height: 56px; width: auto; }
+.garment-picker button.gp span { font-weight: 700; text-align: center; }
+.garment-picker button.gp[aria-pressed=true] .gf-thumb .g-fill { fill: #fff; }
+
+/* The board's picture row: the figure, and what is being asked for now. */
+.gf-row { display: flex; gap: 14px; align-items: center; padding: 6px 4px 10px; }
+.gf-row .gf-board { flex: none; }
+.gf-side { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.gf-side .gf-now { font: 700 13px/1.2 var(--font-sans, system-ui), system-ui, sans-serif; letter-spacing: .02em; color: var(--ink-3, #6A655B); text-transform: uppercase; }
+:lang(hi) .gf-side .gf-now { text-transform: none; letter-spacing: 0; font-size: 14px; }
+.gf-side .gf-name { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.gf-side .gf-big { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.gf-side .gf-big small { font-size: 18px; font-weight: 600; opacity: .6; }
+.gf-side .gf-prog { height: 8px; border-radius: 4px; background: #E7E2D6; overflow: hidden; }
+.gf-side .gf-prog i { display: block; height: 100%; background: var(--gf-deep); border-radius: 4px; transition: width .3s; }
+.gf-side .gf-count { font-size: 14px; color: var(--ink-3, #6A655B); }
+
+/* The measurement after the active one: Naap asks for two at once, so the second is marked too (no pulse). */
+.gf-soon { color: var(--gf-ink); } .gf-soon .gf-dim { stroke: var(--gf-ink); stroke-width: 2; stroke-dasharray: 5 3; } .gf-soon .gf-halo { opacity: 0; }
+.gf-soon .gf-pill { fill: #fff; stroke: var(--gf-ink); stroke-width: 1.6; stroke-dasharray: 3 2; } .gf-soon .gf-val { fill: var(--gf-ink); } .gf-soon .gf-end { fill: #fff; stroke: var(--gf-ink); stroke-width: 1.2; }
+.gf-ask { display: grid; gap: 6px; margin-top: 10px; }
+.gf-ask-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.gf-ask-row span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 14px; font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--gf-ink); }
+.gf-ask-row span b { width: 18px; height: 18px; border-radius: 50%; background: var(--gf-ink); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.gf-ask small { font-size: 13px; line-height: 1.35; color: #5a564c; }

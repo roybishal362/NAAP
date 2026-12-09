@@ -1,4 +1,4 @@
-// Backup and restore of everything a shop keeps in Naap: customers, orders, catalogue designs and settings.
+// Backup and restore of everything a shop keeps in Naap: customers, orders, catalogue designs, settings and the shop's own words.
 // The file is the JSON that “Download backup” writes. Restoring replaces what is on this device.
 //
 // A backup file can come from anywhere (WhatsApp, an older Naap, a hand-edited file), so nothing in it is trusted:
@@ -10,6 +10,7 @@ import { STATUSES, type Customer, type Order } from './db.ts';
 import type { Item } from './parse.ts';
 import { features, type Requirements } from './requirements.ts';
 import { FIELDS, type FieldKey } from './vocab.ts';
+import { cleanWords, type MyWords } from './words.ts';
 import { newUid, upgradeOrder, type Change, type ChangeSource, type FitMark, type Payment, type PaymentMethod, type Question, type StatusEvent } from './history.ts';
 
 export interface RestorableSettings { shopName?: string; tailorName?: string; shopPhone?: string; shopAddress?: string; upiId?: string; brand?: string; lang?: 'hi' | 'en'; speechLang?: string; theme?: string; accent?: string }
@@ -18,6 +19,9 @@ export interface Backup {
   customers: Customer[];
   orders: Order[];
   designs: Design[];
+  photos?: { id: string; data: string }[];
+  /** the shop's own words for the measurements ("My words"); absent in older backups */
+  words?: MyWords;
   exportedAt?: string;
 }
 
@@ -66,7 +70,13 @@ function item(v: unknown): Item {
     if (FIELD_KEYS.has(k) && typeof n === 'number' && n > 0 && n < 100) (measurements as Record<string, number>)[k] = n;
   }
   return clean({ garment: text(v.garment, 40), design: text(v.design, 500), catalogueTitle: text(v.catalogueTitle, 120),
-    requirements: requirements(v.requirements), measurements });
+    referencePhotoId: typeof v.referencePhotoId === 'string' && /^[a-f0-9]{64}$/.test(v.referencePhotoId) ? v.referencePhotoId : undefined,
+    referenceDetail: text(v.referenceDetail, 200),
+    decisions: events(v.decisions, e => {
+      const q = question(e);
+      if (!q || !uid(e.id) || (e.kind !== 'question' && e.kind !== 'discussion')) return undefined;
+      return { ...q, id: e.id as string, kind: e.kind as 'question' | 'discussion' };
+    }), requirements: requirements(v.requirements), measurements });
 }
 
 const uid = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : undefined;
@@ -101,7 +111,8 @@ function fitMark(items: number) {
 }
 
 const question = (e: Record<string, unknown>): Question | undefined =>
-  typeof e.text === 'string' && e.text.trim() ? clean({ at: e.at as number, text: e.text.slice(0, 300), doneAt: isTime(e.doneAt) ? e.doneAt : undefined, answer: text(e.answer, 300) }) : undefined;
+  typeof e.text === 'string' && e.text.trim() ? clean({ at: e.at as number, text: e.text.slice(0, 300), doneAt: isTime(e.doneAt) ? e.doneAt : undefined, answer: text(e.answer, 300),
+    previousAnswers: events(e.previousAnswers, a => typeof a.text === 'string' && a.text.trim() ? { at:a.at as number, text:a.text.slice(0,300) } : undefined) }) : undefined;
 
 function customer(v: unknown): Customer {
   if (!isObj(v) || !isId(v.id) || typeof v.name !== 'string' || typeof v.key !== 'string' || !v.name.trim()) return fail('bad-customer');
@@ -155,7 +166,15 @@ export function readBackup(raw: string): Backup {
   if (new Set(orders.map(o => o.id)).size !== orders.length) fail('bad-order');
   const designs = (Array.isArray(data.designs) ? data.designs : []).map(design);
   if (new Set(designs.map(d => d.id)).size !== designs.length) fail('bad-design');
-  return { settings: settings(data.settings), customers, orders, designs, exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt.slice(0, 40) : undefined };
+  if (data.photos !== undefined && !Array.isArray(data.photos)) fail('bad-photo');
+  const photos = (Array.isArray(data.photos) ? data.photos : []).map((p: unknown) => {
+    if (!isObj(p) || typeof p.id !== 'string' || !/^[a-f0-9]{64}$/.test(p.id) || !photo(p.data)) return fail('bad-photo');
+    return { id: p.id, data: p.data as string };
+  });
+  const ids = new Set(photos.map(p => p.id));
+  if (ids.size !== photos.length || orders.some(o => o.items.some(i => i.referencePhotoId && !ids.has(i.referencePhotoId)))) fail('bad-photo');
+  const words = cleanWords(data.words);
+  return { settings: settings(data.settings), customers, orders, designs, ...(photos.length && { photos }), ...(Object.keys(words).length && { words }), exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt.slice(0, 40) : undefined };
 }
 
 export const backupSummary = (b: Backup) => ({ customers: b.customers.length, orders: b.orders.length, designs: b.designs.length,

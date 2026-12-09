@@ -8,6 +8,7 @@ export class Utterances {
   private energy: number[] = [];
   private samples = 0;
   private voiced = 0;
+  lastFrameVoiced = false;
   private readonly emit: (frames: Float32Array[]) => void;
   constructor(emit: (frames: Float32Array[]) => void) { this.emit = emit; }
   get hearing() { return this.frames.length > 0; }
@@ -28,6 +29,7 @@ export class Utterances {
         this.floor = Math.min(.035, low);
     }
     const loud = rms > Math.max(.0025, this.floor * 1.9);
+    this.lastFrameVoiced = loud;
     if (!this.hearing && !loud) {
       this.lead.push(frame);
       if (this.lead.length > 7) this.lead.shift();

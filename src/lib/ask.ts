@@ -1,16 +1,18 @@
+import { decisionLine, garmentSummary } from './decisions.ts';
 // "Naap से पूछें": rules first. A question is turned into one small intent; the answer is computed from the shop's own
 // book on the phone. Anything that would CHANGE the book comes back as a proposal the tailor taps (never applied here).
 // An optional cloud model (gpt-oss-20b) only maps a phrase it could not place onto the same intents; it never sees the book.
 import { money } from './billing.ts';
 import type { Order } from './db.ts';
 import type { Lang } from './format.ts';
-import { garmentLabel } from './format.ts';
+import { garmentLabel, many } from './format.ts';
 import type { PaymentMethod, Status } from './history.ts';
 import { foldNumbers } from './numbers.ts';
 import { balanceOf, collectedOn, dueText, garmentsLine, hiAgree, isLate, isOpen, lateDays, shopDay, briefText } from './orders.ts';
 import { localDay } from './schedule.ts';
 import { matchNames, nameKey } from './translit.ts';
 import { GARMENTS } from './vocab.ts';
+import { nm } from './names.ts';
 
 export type ListWhich = 'due' | 'tomorrow' | 'week' | 'late' | 'ready' | 'collect' | 'open' | 'trial';
 export type Intent =
@@ -18,6 +20,7 @@ export type Intent =
   | { kind: 'money'; which: 'today' | 'week' | 'owed' }
   | { kind: 'brief' }
   | { kind: 'balance'; name: string; garment?: string }
+  | { kind: 'choices'; name: string; garment?: string }
   | { kind: 'where'; name: string; garment?: string }
   | { kind: 'set'; name: string; status: Status; garment?: string }
   | { kind: 'pay'; name: string; amount: number; method?: PaymentMethod; garment?: string }
@@ -74,7 +77,7 @@ const tokens = (s: string) => s.toLowerCase().replace(/[₹,.?!।:;"“”'’]
 
 /** The garment a phrase mentions (by any of its spoken names), if any. */
 export function garmentIn(text: string): string | undefined {
-  const t = ' ' + text.toLowerCase() + ' ';
+  const t = ' ' + tokens(text).join(' ') + ' ';
   for (const g of GARMENTS) if (g.syn.some((w) => t.includes(' ' + w.toLowerCase() + ' ') || t.includes(' ' + w.toLowerCase() + 's '))) return g.key;
   return undefined;
 }
@@ -124,6 +127,7 @@ export function understand(text: string, orders: Order[]): Intent {
   const garment = garmentIn(s);
   if (who) {
     const name = who.name;
+    if (/cho[o]?se|chosen|agreed|finally decide|fitting decisions|final choice|क्या तय|पसंद|kya tay|kya tai|pasand/i.test(s)) return { kind: 'choices', name, garment };
     const amount = amountIn(s);
     if (amount !== undefined && (has(PAID, s) || has(REFUND, s)) && !(question && has(OWED, s))) {
       const method: PaymentMethod | undefined = has(UPI, s) ? 'upi' : has(CASH, s) ? 'cash' : undefined;
@@ -193,17 +197,17 @@ const names = (l: Order[], lang: Lang, max = 4) => {
 
 /** Picks the order an intent is about: open ones first, narrowed by garment. */
 function pick(orders: Order[], customerId: number, garment?: string) {
-  const mine = orders.filter((o) => o.customerId === customerId).sort((a, b) => b.createdAt - a.createdAt);
-  let pool = mine.filter(isOpen);
-  if (!pool.length) pool = mine;
-  if (garment) { const g = pool.filter((o) => o.items.some((i) => i.garment === garment)); if (g.length) pool = g; }
-  return pool;
+  const mine = orders.filter(o => o.customerId === customerId && (!garment || o.items.some(i => i.garment === garment)))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const open = mine.filter(isOpen);
+  return open.length ? open : mine;
 }
 
 /** Computes the answer for an intent from the book. Pure: nothing is written. */
 export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Date(), source: Reply['source'] = 'rules', orderId?: number): Reply {
   const hi = lang === 'hi';
   const t = (h: string, e: string) => (hi ? h : e);
+  const N = (name: string) => nm(name, lang);
   const day = shopDay(orders, now);
   const base = { intent, source } as const;
   const custOf = (name: string) => orders.find((o) => o.customerName === name || o.homeName === name);
@@ -228,16 +232,16 @@ export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Da
         due: [`आज ${n} डिलीवरी: ${names(list, lang)}।`, `${n} due today: ${names(list, lang)}.`],
         tomorrow: [`कल ${n} डिलीवरी: ${names(list, lang)}।`, `${n} due tomorrow: ${names(list, lang)}.`],
         week: [`इस हफ़्ते ${n} डिलीवरी: ${names(list, lang)}।`, `${n} due this week: ${names(list, lang)}.`],
-        late: [`${n} ऑर्डर लेट हैं: ${list.slice(0, 4).map((o) => `${o.customerName} (${lateDays(o, now)} दिन)`).join(', ')}।`, `${n} late: ${list.slice(0, 4).map((o) => `${o.customerName} (${lateDays(o, now)} d)`).join(', ')}.`],
+        late: [`${n} ऑर्डर लेट हैं: ${list.slice(0, 4).map((o) => `${N(o.customerName)} (${lateDays(o, now)} दिन)`).join(', ')}।`, `${n} late: ${list.slice(0, 4).map((o) => `${N(o.customerName)} (${lateDays(o, now)} d)`).join(', ')}.`],
         ready: [`${n} कपड़े तैयार रखे हैं: ${names(list, lang)}। इन पर ${money(day.readyBalance)} बाकी।`, `${n} ready and waiting: ${names(list, lang)}. ${money(day.readyBalance)} due on these.`],
         trial: [`${n} ट्रायल पर: ${names(list, lang)}।`, `${n} at trial: ${names(list, lang)}.`],
-        collect: [`${n} ऑर्डर पर कुल ${money(day.toCollect)} बाकी है। सबसे ज़्यादा: ${list[0].customerName}, ${money(balanceOf(list[0]))}।`, `${money(day.toCollect)} is due on ${n} orders. Most: ${list[0].customerName}, ${money(balanceOf(list[0]))}.`],
-        open: [`${n} ऑर्डर चालू हैं, ${day.late.length} लेट।`, `${n} open orders, ${day.late.length} late.`],
+        collect: [`${n} ऑर्डर पर कुल ${money(day.toCollect)} बाकी है। सबसे ज़्यादा: ${N(list[0].customerName)}, ${money(balanceOf(list[0]))}।`, `${money(day.toCollect)} is due on ${many(n, 'order')}. Most: ${N(list[0].customerName)}, ${money(balanceOf(list[0]))}.`],
+        open: [`${n} ऑर्डर चालू हैं, ${day.late.length} लेट।`, `${many(n, 'open order')}, ${day.late.length} late.`],
       };
       return { ...base, text: t(...head[intent.which]), orders: list.slice(0, 12), filter };
     }
     case 'money': {
-      if (intent.which === 'owed') return { ...base, text: t(`कुल ${money(day.toCollect)} लेना है, ${orders.filter((o) => balanceOf(o) > 0).length} ऑर्डर पर।`, `${money(day.toCollect)} to collect, on ${orders.filter((o) => balanceOf(o) > 0).length} orders.`), filter: 'collect' };
+      if (intent.which === 'owed') return { ...base, text: t(`कुल ${money(day.toCollect)} लेना है, ${orders.filter((o) => balanceOf(o) > 0).length} ऑर्डर पर।`, `${money(day.toCollect)} to collect, on ${many(orders.filter((o) => balanceOf(o) > 0).length, 'order')}.`), filter: 'collect' };
       if (intent.which === 'week') {
         const sum = Array.from({ length: 7 }, (_, i) => collectedOn(orders, localDay(new Date(now.getTime() - i * 864e5)))).reduce((a, b) => a + b, 0);
         return { ...base, text: t(`पिछले 7 दिन में ${money(sum)} मिले।`, `${money(sum)} came in over the last 7 days.`) };
@@ -249,15 +253,17 @@ export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Da
   const c = custOf(intent.name);
   if (!c) return { ...base, intent: { kind: 'unknown' }, text: t('यह ग्राहक बही में नहीं मिला।', 'That customer is not in the book.') };
   const customerId = c.customerId;
-  if (intent.kind === 'customer') return { ...base, text: t(`${c.customerName} की बही खोल रहे हैं।`, `Opening ${c.customerName}.`), customerId };
+  if (intent.kind === 'customer') return { ...base, text: t(`${N(c.customerName)} की बही खोल रहे हैं।`, `Opening ${N(c.customerName)}.`), customerId };
   if (intent.kind === 'balance') {
     const mine = orders.filter((o) => o.customerId === customerId && balanceOf(o) > 0 && (!intent.garment || o.items.some((i) => i.garment === intent.garment)));
     const sum = mine.reduce((s, o) => s + balanceOf(o), 0);
-    if (!sum) return { ...base, text: t(`${c.customerName} का कुछ बाकी नहीं।`, `${c.customerName} owes nothing.`), customerId };
-    return { ...base, text: t(`${c.customerName} का ${money(sum)} बाकी है${mine.length > 1 ? `, ${mine.length} ऑर्डर पर` : ` (${garmentsLine(mine[0], 'hi')})`}।`, `${c.customerName} owes ${money(sum)}${mine.length > 1 ? ` on ${mine.length} orders` : ` (${garmentsLine(mine[0], 'en').toLowerCase()})`}.`), orders: mine, customerId };
+    if (!sum) return { ...base, text: t(`${N(c.customerName)} का कुछ बाकी नहीं।`, `${N(c.customerName)} owes nothing.`), customerId };
+    return { ...base, text: t(`${N(c.customerName)} का ${money(sum)} बाकी है${mine.length > 1 ? `, ${mine.length} ऑर्डर पर` : ` (${garmentsLine(mine[0], 'hi')})`}।`, `${N(c.customerName)} owes ${money(sum)}${mine.length > 1 ? ` on ${mine.length} orders` : ` (${garmentsLine(mine[0], 'en').toLowerCase()})`}.`), orders: mine, customerId };
   }
   let pool = pick(orders, customerId, intent.garment);
-  if (orderId !== undefined) pool = orders.filter((o) => o.id === orderId);
+  if (intent.kind === 'choices') pool = orders.filter(o => o.customerId === customerId && (!intent.garment || o.items.some(i => i.garment === intent.garment)));
+  if (orderId !== undefined) pool = pool.filter(o => o.id === orderId);
+  if (!pool.length) return { ...base, text: t('इस कपड़े का ऑर्डर नहीं मिला।','No matching garment order was found.') };
   // Narrow by what the action implies: money goes to an order that owes; "she took it" is the ready one.
   const narrow = (f: (o: Order) => boolean) => { const n = pool.filter(f); if (n.length) pool = n; };
   if (intent.kind === 'pay' && intent.amount > 0) narrow((o) => balanceOf(o) > 0);
@@ -265,31 +271,37 @@ export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Da
   if (intent.kind === 'set' && intent.status !== 'delivered') narrow((o) => o.status !== intent.status);
   if (intent.kind === 'remind') { narrow((o) => o.status === 'ready' || balanceOf(o) > 0); narrow((o) => o.status === 'ready'); }
   if (pool.length > 1 && intent.kind !== 'where') {
-    return { ...base, text: t(`${c.customerName} के ${pool.length} ऑर्डर हैं। कौन सा?`, `${c.customerName} has ${pool.length} orders. Which one?`), choose: pool, customerId };
+    return { ...base, text: t(`${N(c.customerName)} के ${pool.length} ऑर्डर हैं। कौन सा?`, `${N(c.customerName)} has ${pool.length} orders. Which one?`), choose: pool, customerId };
+  }
+  if (intent.kind === 'choices') {
+    const chosen = pool[0];
+    const lines = chosen.items.filter(i => !intent.garment || i.garment === intent.garment).map(i => garmentSummary(i,lang));
+    for (const q of chosen.questions ?? []) lines.push(t('पूरा ऑर्डर · ','Whole order · ') + decisionLine(q,lang));
+    return { ...base, text: lines.join(' / '), orders: [chosen], customerId };
   }
   if (intent.kind === 'where') {
     const lines = pool.slice(0, 3).map((o) => hi
       ? `${garmentsLine(o, 'hi')}: ${st(o.status, 'hi')}${o.status !== 'delivered' && o.delivery ? `, ${isLate(o, now) ? `${lateDays(o, now)} दिन लेट` : dueText(o, 'hi', now)}` : ''}`
       : `${garmentsLine(o, 'en')}: ${st(o.status, 'en')}${o.status !== 'delivered' && o.delivery ? `, ${isLate(o, now) ? `${lateDays(o, now)} d late` : dueText(o, 'en', now).toLowerCase()}` : ''}`);
-    return { ...base, text: `${c.customerName}: ${lines.join(hi ? '। ' : '. ')}${hi ? '।' : '.'}`, orders: pool.slice(0, 3), customerId };
+    return { ...base, text: `${N(c.customerName)}: ${lines.join(hi ? '। ' : '. ')}${hi ? '।' : '.'}`, orders: pool.slice(0, 3), customerId };
   }
   const o = pool[0];
   const g = o.items.map((i) => garmentLabel(i.garment, lang)).join(' + ');
   if (intent.kind === 'set') {
-    if (o.status === intent.status) return { ...base, text: t(`${c.customerName} ${hiAgree(o).ka} ${g} पहले से ${st(o.status, 'hi')} ${hiAgree(o).hai}।`, `${c.customerName}'s ${g.toLowerCase()} is already ${st(o.status, 'en')}.`), orders: [o], customerId };
+    if (o.status === intent.status) return { ...base, text: t(`${N(c.customerName)} ${hiAgree(o).ka} ${g} पहले से ${st(o.status, 'hi')} ${hiAgree(o).hai}।`, `${N(c.customerName)}'s ${g.toLowerCase()} is already ${st(o.status, 'en')}.`), orders: [o], customerId };
     const warn = intent.status === 'delivered' && balanceOf(o) > 0 ? t(` ध्यान दें: ${money(balanceOf(o))} अभी बाकी है।`, ` Note: ${money(balanceOf(o))} is still due.`) : '';
-    return { ...base, text: t(`${c.customerName} ${hiAgree(o).ka} ${g}: ${st(o.status, 'hi')} → ${st(intent.status, 'hi')}?${warn}`, `${c.customerName}'s ${g.toLowerCase()}: ${st(o.status, 'en')} → ${st(intent.status, 'en')}?${warn}`), proposal: { kind: 'status', order: o, to: intent.status }, customerId };
+    return { ...base, text: t(`${N(c.customerName)} ${hiAgree(o).ka} ${g}: ${st(o.status, 'hi')} → ${st(intent.status, 'hi')}?${warn}`, `${N(c.customerName)}'s ${g.toLowerCase()}: ${st(o.status, 'en')} → ${st(intent.status, 'en')}?${warn}`), proposal: { kind: 'status', order: o, to: intent.status }, customerId };
   }
   if (intent.kind === 'pay') {
     const bal = balanceOf(o);
     const over = intent.amount > 0 && intent.amount > bal ? t(` यह बाकी (${money(bal)}) से ज़्यादा है।`, ` That is more than the ${money(bal)} due.`) : '';
     return { ...base, text: intent.amount > 0
-      ? t(`${c.customerName} से ${money(intent.amount)} मिले, ${g} पर? बाद में ${money(Math.max(0, bal - intent.amount))} बाकी रहेगा।${over}`, `Got ${money(intent.amount)} from ${c.customerName} for the ${g.toLowerCase()}? ${money(Math.max(0, bal - intent.amount))} will be left.${over}`)
-      : t(`${c.customerName} को ${money(-intent.amount)} वापस किए?`, `Refunded ${money(-intent.amount)} to ${c.customerName}?`), proposal: { kind: 'pay', order: o, amount: intent.amount, method: intent.method }, customerId };
+      ? t(`${N(c.customerName)} से ${money(intent.amount)} मिले, ${g} पर? बाद में ${money(Math.max(0, bal - intent.amount))} बाकी रहेगा।${over}`, `Got ${money(intent.amount)} from ${N(c.customerName)} for the ${g.toLowerCase()}? ${money(Math.max(0, bal - intent.amount))} will be left.${over}`)
+      : t(`${N(c.customerName)} को ${money(-intent.amount)} वापस किए?`, `Refunded ${money(-intent.amount)} to ${N(c.customerName)}?`), proposal: { kind: 'pay', order: o, amount: intent.amount, method: intent.method }, customerId };
   }
   // remind
   const bal = balanceOf(o);
   return { ...base, text: o.status === 'ready'
-    ? t(`${c.customerName} को बताएँ कि ${g} तैयार है${bal > 0 ? `, ${money(bal)} बाकी` : ''}?`, `Tell ${c.customerName} the ${g.toLowerCase()} is ready${bal > 0 ? `, ${money(bal)} due` : ''}?`)
-    : t(`${c.customerName} को ${bal > 0 ? `${money(bal)} बाकी की` : 'ऑर्डर की'} याद दिलाएँ?`, `Remind ${c.customerName}${bal > 0 ? ` about ${money(bal)} due` : ' about the order'}?`), proposal: { kind: 'remind', order: o }, customerId };
+    ? t(`${N(c.customerName)} को बताएँ कि ${g} तैयार है${bal > 0 ? `, ${money(bal)} बाकी` : ''}?`, `Tell ${N(c.customerName)} the ${g.toLowerCase()} is ready${bal > 0 ? `, ${money(bal)} due` : ''}?`)
+    : t(`${N(c.customerName)} को ${bal > 0 ? `${money(bal)} बाकी की` : 'ऑर्डर की'} याद दिलाएँ?`, `Remind ${N(c.customerName)}${bal > 0 ? ` about ${money(bal)} due` : ' about the order'}?`), proposal: { kind: 'remind', order: o }, customerId };
 }

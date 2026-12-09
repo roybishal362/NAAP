@@ -17,7 +17,7 @@ export interface Payment { at: number; amount: number; method?: PaymentMethod; n
 export interface Change { at: number; item: number; field: FieldKey; from?: number; to?: number; source: ChangeSource; heard?: string; reason?: string }
 export interface FitMark { item: number; at: number; note?: string }
 /** Something not agreed yet ("pocket depth?"). Shown on the slip and the cutter sheet until resolved. */
-export interface Question { at: number; text: string; doneAt?: number; answer?: string }
+export interface Question { at: number; text: string; doneAt?: number; answer?: string; previousAnswers?: { at: number; text: string }[] }
 
 /** The fields v3 adds to an order. All optional, so v2 orders stay valid as they are. */
 export interface OrderHistory {
@@ -96,8 +96,11 @@ export function markFitted<T extends Base>(o: T, item: number, now = Date.now(),
 
 /** The measurements the order was first written with, rebuilt from the change log. */
 export function originalMeasurements(o: Base, item: number): Measurements {
+  return measurementsAt(o, item, o.createdAt);
+}
+function measurementsAt(o: Base, item: number, at: number): Measurements {
   const m: Measurements = { ...(o.items[item]?.measurements ?? {}) };
-  const later = (o.changes ?? []).filter((c) => c.item === item && c.at > o.createdAt).sort((x, y) => y.at - x.at);
+  const later = (o.changes ?? []).filter((c) => c.item === item && c.at > at).sort((x, y) => y.at - x.at);
   for (const c of later) { if (c.from === undefined) delete m[c.field]; else m[c.field] = c.from; }
   return m;
 }
@@ -124,17 +127,19 @@ export function fitHistory(orders: Base[], garment: string | undefined): FitRow[
         rows.push({ kind: 'alteration', at, orderUid: o.uid, measurements: { ...m }, reason: cs.find((c) => c.reason)?.reason });
       }
       const fit = o.fitted?.find((f) => f.item === i);
-      if (fit) rows.push({ kind: 'fitted', at: fit.at, orderUid: o.uid, measurements: { ...it.measurements }, reason: fit.note });
+      if (fit) rows.push({ kind: 'fitted', at: fit.at, orderUid: o.uid, measurements: measurementsAt(o,i,fit.at), reason: fit.note });
     });
   }
   return rows.sort((a, b) => a.at - b.at);
 }
 
 /** What a repeat order should start from: the last fit marked good, otherwise the latest measurements. Always provisional. */
-export function repeatBase(orders: Base[], garment: string | undefined): { measurements: Measurements; from: FitKind; at: number } | undefined {
+export function repeatFit(orders: Base[], garment?: string) {
   const rows = fitHistory(orders, garment);
-  const fitted = rows.filter((r) => r.kind === 'fitted').pop();
-  const pick = fitted ?? rows.pop();
+  return rows.filter(r => r.kind === 'fitted').at(-1) ?? rows.at(-1);
+}
+export function repeatBase(orders: Base[], garment: string | undefined): { measurements: Measurements; from: FitKind; at: number } | undefined {
+  const pick = repeatFit(orders,garment);
   return pick && { measurements: { ...pick.measurements }, from: pick.kind, at: pick.at };
 }
 
@@ -144,4 +149,19 @@ export function withLog<D extends { items: Item[]; changes?: Change[] }>(prev: D
   const found = diffMeasurements(prev.items, next.items, source, now, heard);
   if (!found.length) return next;
   return { ...next, changes: [...(next.changes ?? prev.changes ?? []), ...found].slice(-MAX_LOG) };
+}
+
+export function isAgreed(note: Question) {
+  return note.doneAt !== undefined && Boolean(note.answer?.trim());
+}
+
+export function agreedAnswer(note: Question, answer: string, at = Date.now()): Question {
+  const value = answer.trim().slice(0, 300);
+  if (!value || (isAgreed(note) && note.answer === value)) return note;
+  const previousAnswers = isAgreed(note) ? [...note.previousAnswers ?? [], { at: note.doneAt!, text: note.answer! }] : note.previousAnswers;
+  return { ...note, answer: value, doneAt: at, ...(previousAnswers && { previousAnswers }) };
+}
+
+export function decisionLine(note: Question, lang: 'hi' | 'en') {
+  return isAgreed(note) ? note.text + ' — ' + note.answer : (lang === 'hi' ? 'पूछना बाकी · ' : 'Still to agree · ') + note.text;
 }

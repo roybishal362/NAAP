@@ -2,9 +2,11 @@
 // - Pages: network first (a new deploy shows up at once), the cached shell when offline.
 // - /assets/* (hashed, never change): cache first, kept to the newest 40 files.
 // - /api/*: never cached and never touched (voice, Ask, speech must be live or fail honestly).
-const SHELL = 'naap-shell-v2';
+const SHELL = 'naap-shell-brand-v4';
+// The production build inserts the current route chunks, including the fitting, landing and sample workspace.
+const BUILD_ASSETS = [];
 const ASSETS = 'naap-assets-v1';
-const PRECACHE = ['/', '/site.webmanifest', '/favicon.svg', '/icon-192.png', '/icons.svg', '/fitting-audio.js'];
+const PRECACHE = ['/', '/site.webmanifest', '/favicon.svg', '/icon-192.png', '/brand/signature.svg', '/brand/signature-compact.svg', '/brand/signature-compact-inverse.svg', '/brand/signature-print.svg', '/brand/signature-inverse.svg', '/brand/mark.svg', '/brand/compact.svg', '/brand/compact-inverse.svg', '/brand/emblem.webp', '/icons.svg', '/fitting-audio.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then(async (c) => {
@@ -12,12 +14,12 @@ self.addEventListener('install', (e) => {
     // Cache the scripts, styles and fonts the current page needs, so the very first offline open works.
     const html = await (await c.match('/')).text();
     const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
-    if (urls.length) await (await caches.open(ASSETS)).addAll(urls);
+    if (urls.length) await (await caches.open(ASSETS)).addAll([...new Set([...urls, ...BUILD_ASSETS])]);
   }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== ASSETS).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('naap-') && k !== SHELL && k !== ASSETS).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -47,7 +49,7 @@ self.addEventListener('fetch', (e) => {
 
   if (url.pathname.startsWith('/assets/')) {
     e.respondWith((async () => {
-      const hit = await caches.match(req);
+      const hit = await caches.match(req, { ignoreVary: true });
       if (hit) return hit;
       const res = await fetch(req);
       if (res.ok) { const c = await caches.open(ASSETS); await c.put(req, res.clone()); void trim(c, 40); }

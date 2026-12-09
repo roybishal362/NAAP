@@ -37,6 +37,7 @@ class NaapDB extends Dexie {
   customers!: Table<Customer, number>;
   orders!: Table<Order, number>;
   designs!: Table<Design, number>;
+  photos!: Table<{ id: string; data: string }, string>;
   constructor() {
     super(dbName);
     this.version(1).stores({
@@ -52,6 +53,7 @@ class NaapDB extends Dexie {
         await tx.table('customers').toCollection().modify((c: Customer) => { c.uid ??= newUid(); });
         await tx.table('orders').toCollection().modify((o: Order) => { Object.assign(o, upgradeOrder(o)); });
       });
+    this.version(4).stores({ photos: 'id' });
   }
 }
 

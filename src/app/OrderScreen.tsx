@@ -1,3 +1,6 @@
+import { LiveSlip } from './LiveSlip.tsx';
+import { decisionLine, makeNote, recordPocket } from '../lib/decisions.ts';
+import { designWithPhoto } from '../lib/photos.ts';
 import './voiceCapture.css';
 import { MeasurementBoard } from './MeasurementBoard.tsx';
 import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,11 +11,12 @@ import { dropUnsaved, keepUnsaved, readUnsaved } from '../lib/unsaved.ts';
 import { fmtDate, fmtNum, fieldLabel, garmentLabel, readback, type Lang } from '../lib/format.ts';
 import { localDay } from '../lib/schedule.ts';
 import { FittingVoice, fittingSupported, warmFittingVoice, voiceOptions, offlineOptions, type VoiceEngine, type EngineStatus } from '../lib/fittingVoice.ts';
-import { fittingPhrase } from '../lib/dictation.ts';
+import { readingFromAudio, verifyFitting } from '../lib/fittingVerification.ts';
+import { fittingPhrase, isNoise, namedField } from '../lib/dictation.ts';
 import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
-import { prepareSpeech, speak, stopSpeaking, type ListenState } from '../lib/speech.ts';
+import { prepareSpeech, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
 import { db, findContact, latestMeasurements, saveDraft, type Order } from '../lib/db.ts';
-import { issuePrompt, issueTag, type CheckIssue } from '../lib/check.ts';
+import { issuePrompt, type CheckIssue } from '../lib/check.ts';
 import { billTotals, type Studio } from '../lib/billing.ts';
 import { DesignGallery } from './Catalogue.tsx';
 import { addDesign, hasItemDetails } from '../lib/catalogue.ts';
@@ -91,8 +95,8 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
   const [edit, setEdit] = useState<EditTarget>(null);
   const [panel, setPanel] = useState<'contact' | 'work' | 'catalogue' | null>(initial?.items.some((it) => it.catalogueTitle) ? 'work' : null);
   const [saveError, setSaveError] = useState(false);
-  const [typing, setTyping] = useState(!fittingSupported());
-  const [typed, setTyped] = useState('');
+  const [photoError, setPhotoError] = useState(false);
+    const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [match, setMatch] = useState<{ id: number; orders: number; preferences?: string; phone?: string; address?: string; homeName?: string } | null>(null);
   const [prev, setPrev] = useState<Record<string, Measurements>>({});
@@ -110,6 +114,9 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
   const [repeat, setRepeat] = useState(false);
   const [awaitingField, setAwaitingField] = useState<FieldKey>();
   const speechEpoch = useRef(0);
+  const playback = useRef({ active: false, echoUntil: 0 });
+  const verifier = useRef<AbortController | null>(null);
+  const lastUnclear = useRef<{ item: number; text: string; at: number } | undefined>(undefined);
   const draftRef = useRef(draft); draftRef.current = draft;
   const phaseRef = useRef(phase); phaseRef.current = phase;
   const issueRef = useRef(issue); issueRef.current = issue;
@@ -142,19 +149,24 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     setAsked(c.asked ? [...c.asked] : null);
     setUnchecked(c.unchecked(draftRef.current));
     setAskingName(c.nameOpen);
+    setHeardValue(c.heldFor(draftRef.current.active));
+    setProposal(c.proposal);
   }, []);
 
   const say = useCallback(async (text: string) => {
     const epoch = ++speechEpoch.current;
     const s = session.current;
     const wasActive = s?.isActive;
-    if (wasActive) s!.pause();
+    playback.current.active = true;
+    if (wasActive) {
+      if (s!.canInterrupt) s!.resume();
+      else s!.pause();
+    }
     setSpeaking(true);
     conv.current.lastSaid = text;
     await speak(text, voiceLang);
-    // Let the room's echo of Naap's voice die away before the mic listens again.
-    await new Promise((r) => setTimeout(r, 350));
     if (!live.current || epoch !== speechEpoch.current) return;
+    playback.current = { active:false, echoUntil:performance.now()+400 };
     setSpeaking(false);
     if (live.current && wasActive && session.current === s && !savedRef.current) s!.resume();
   }, [voiceLang]);
@@ -193,21 +205,82 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     setSettling(false);
     if (finishing && mic?.hasFailed) return;
     if (!hasContent(draftRef.current)) { mic?.resume(); return; }
+    const blocker = conv.current.reviewBlocker(draftRef.current);
+    if (blocker) { mic?.resume(); sync(); await say(blocker); return; }
     conv.current.clearQuestions(); sync();
     phaseRef.current = 'review';
     setPhase('review');
     await say(readback({ ...draftRef.current }, voiceLang));
   }, [voiceLang, say, sync]);
 
-  const handleText = useCallback((text: string) => {
+  const handleText = useCallback((text: string, fromMic = false, uncertain = false, rehear?: Rehear) => {
+    verifier.current?.abort();
     const c = conv.current;
     c.prev = prevRef.current;
-    const step = c.hear(text, draftRef.current, phaseRef.current);
-    if (step.proposal) { setProposal(step.proposal); return; }
+    const original = draftRef.current;
+    if (!playback.current.active && performance.now() >= playback.current.echoUntil) c.lastSaid = '';
+    const step = uncertain ? c.hearUncertain(text,original) : c.hear(text, original, phaseRef.current, undefined, fromMic);
+    const prior = lastUnclear.current;
+    lastUnclear.current = undefined;
+    if (fromMic && phaseRef.current === 'listening' && !step.proposal && !step.action && !step.changed.length && !isNoise(text)) {
+      const adjacent = prior && prior.item === original.active && performance.now()-prior.at < 5500;
+      const incomplete = step.repeat || step.heardValue !== undefined;
+      const shortFragment = text.trim().split(/\s+/u).length <= 4 && !/^(?:हाँ|हां|yes|no|haan|nahi|ठीक है|okay|ok|correct)[.!। ]*$/iu.test(text.trim());
+      if (shortFragment || step.awaitingField) lastUnclear.current = { item: original.active, text, at: performance.now() };
+      const words = adjacent ? prior.text+' '+text : text;
+      const paired = Boolean(adjacent && (incomplete || namedField(prior.text) && !step.awaitingField));
+      // Only an unclear fitting turn needs a second decoder. A single clip uses the local caption service.
+      const acoustic = rehear && (paired || incomplete);
+      const cloud = engineStatus === 'groq' && providers.groq && words.length <= 220;
+      if (acoustic || cloud && incomplete && step.heardValue === undefined) {
+        const controller = new AbortController(); verifier.current = controller;
+        const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(1500)]);
+        const recover = async () => {
+          let evidence = words;
+          if (acoustic) {
+            const joined = await rehear!(signal,paired ? 'paired' : 'single');
+            const reading = joined && readingFromAudio(joined,step.heardValue);
+            if (reading) return { ...reading, evidence:joined };
+            if (joined && joined.length <= 220) evidence = joined;
+          }
+          // If a short field and number were heard separately, the verifier sees just those two turns.
+          if (cloud && !signal.aborted) {
+            const reading = await verifyFitting(evidence,signal);
+            if (reading) return { ...reading, evidence };
+          }
+        };
+        void recover().then(candidate => {
+          if (!candidate || signal.aborted || !live.current || phaseRef.current !== 'listening' || reviewing.current ||
+              original !== draftRef.current || !session.current?.isActive || c.proposal || c.issue) return;
+          if (c.heldValue !== undefined && c.heldValue !== candidate.value) return;
+          c.suggest(original,candidate.key,candidate.value,candidate.evidence); sync();
+        }).catch(()=>{}); // Spoken clarification still works if this optional second reading times out.
+      }
+    }
+    if (step.proposal) {
+      if (phaseRef.current === 'review') { phaseRef.current = 'listening'; setPhase('listening'); }
+      const d = draftRef.current, it = d.items[d.active];
+      if (it && step.proposal.result.items?.some(candidate => candidate.requirements)) {
+        const note = makeNote(text, 'discussion');
+        if (!it.decisions?.some(n => n.text === note.text && n.kind === note.kind)) {
+          const next = { ...d, items: d.items.map((item, i) => i === d.active ? { ...item, decisions: [...item.decisions ?? [], note] } : item) };
+          draftRef.current = next; setDraft(next);
+        }
+      }
+      setProposal(step.proposal);
+      const line = c.preview(draftRef.current);
+      if (line) prepareSpeech([line],c.lang);
+      return;
+    }
     if (step.mentioned) setHeardValue(step.heardValue);
     setAwaitingField(step.awaitingField);
     setRepeat(step.repeat);
-    if (step.draft !== draftRef.current) { const nd = withLog(draftRef.current, step.draft, 'voice', text); draftRef.current = nd; setDraft(nd); }
+    if (step.draft.active !== draftRef.current.active) { session.current?.clearAudioContext(); setProposal(undefined); }
+    if (step.draft !== draftRef.current) {
+      const nd = withLog(draftRef.current, step.draft, 'voice', text);
+      if (phaseRef.current === 'listening') nd.items[nd.active] = recordPocket(nd.items[nd.active], text);
+      draftRef.current = nd; setDraft(nd);
+    }
     if (step.landed) setLanded(step.landed);
     if (step.confirmed?.length) earcon.tick();
     sync();
@@ -219,7 +292,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     if (step.action === 'save' && !reviewing.current) void doSave();
     if (step.action === 'review') void review();
     if (step.action === 'lookup' && !hasContent(draftRef.current) && step.lookupName) { session.current?.stop(); onLookup(step.lookupName); }
-  }, [doSave, onLookup, review, say, sync]);
+  }, [doSave, onLookup, review, say, sync, engineStatus, providers.groq]);
 
   // The cloud recognizer gave up and the phone's own took over: the phrase in flight was lost, so say so once.
   useEffect(() => {
@@ -231,36 +304,65 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     if (phase !== 'listening' || !listening) return;
     const timer = window.setInterval(() => {
       const mic = session.current;
-      if (!mic?.quiet || reviewing.current || phaseRef.current !== 'listening') return;
+      if (!mic?.quiet || playback.current.active || reviewing.current || phaseRef.current !== 'listening') return;
       const line = conv.current.prompt(draftRef.current);
-      sync();
       if (!line) return;
+      sync();
       if (issueRef.current) earcon.ask();
       void say(line);
-    }, 300);
+    }, 100);
     return () => window.clearInterval(timer);
   }, [phase, listening, say, sync]);
 
   const toggleMic = async () => {
     if (settling) return;
-    if (!fittingSupported()) { setLs('unsupported'); setTyping(true); return; }
+    if (!fittingSupported()) { setLs('unsupported'); return; }
     if (session.current?.isActive) {
       const mic = session.current;
       setSettling(true); await mic.drain(); if (!mic.hasFailed) mic.stop(); setSettling(false); return;
     }
     setNoWords(false);
-    session.current = new FittingVoice(speechLang, { onInterim: setInterim, onFinal: onRecognized, onState: (s) => {
+    session.current = new FittingVoice(speechLang, { onInterim: text => {
+      setInterim(text);
+      // Only a clear interruption stops playback on a provisional caption. Other speech waits for final recognition.
+      if (playback.current.active && session.current?.canInterrupt && /^(?:no|actually|sorry|nahi|नहीं|नही|गलत)(?:[\s,]|$)/iu.test(text.trim()) && !conv.current.playbackEcho(text)) {
+        speechEpoch.current++; stopSpeaking();
+        playback.current = { active:false, echoUntil:performance.now()+400 }; setSpeaking(false);
+      }
+    }, onFinal: onRecognized, onState: (s) => {
       setLs(s);
-      if (s === 'denied' || s === 'error') setTyping(true);
+      if (s === 'denied' || s === 'error') document.getElementById('cmd-in')?.focus();
     } }, providersAsked.then(p => p.groq ? preferredEngine : 'local'), setEngineStatus, micDevice, level=>{ if(meter.current) meter.current.value=level; });
     void session.current.start();
   };
 
-  const onRecognized=useCallback((text:string)=>{
+  const onRecognized=useCallback((text:string, uncertain=false, rehear?:Rehear)=>{
     setNoWords(!text.trim());
-    if (!text.trim()) return;
-    setHeard(h=>[...h,text]); handleText(text);
-  },[handleText]);
+    if (!text.trim()) {
+      const prior = lastUnclear.current;
+      if (!rehear || !prior || performance.now()-prior.at >= 5500 || phaseRef.current !== 'listening' || playback.current.active) return;
+      // A genuinely voiced clip can yield an empty transcript. Try the adjacent audio before losing a split value.
+      verifier.current?.abort();
+      const controller = new AbortController(); verifier.current = controller;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1500)]);
+      const d = draftRef.current;
+      lastUnclear.current = undefined;
+      if (prior.item !== d.active) return;
+      void rehear(signal).then(words => {
+        const candidate = words && readingFromAudio(words,conv.current.heldValue);
+        if (!candidate || !words || signal.aborted || !session.current?.isActive || !live.current || d !== draftRef.current || reviewing.current || phaseRef.current !== 'listening' || conv.current.proposal || conv.current.issue) return;
+        conv.current.suggest(d,candidate.key,candidate.value,words); sync();
+      }).catch(()=>{});
+      return;
+    }
+    if (playback.current.active || performance.now() < playback.current.echoUntil) {
+      if (conv.current.playbackEcho(text)) return;
+      if (playback.current.active && session.current?.canInterrupt) {
+        speechEpoch.current++; stopSpeaking(); playback.current = { active:false, echoUntil:performance.now()+400 }; setSpeaking(false);
+      }
+    }
+    setHeard(h=>[...h,text]); handleText(text, true, uncertain, rehear);
+  },[handleText,sync]);
   useImperativeHandle(micRef,()=>({start:()=>{if (!session.current?.isActive) void toggleMic();}}));
   useEffect(() => { session.current?.setHandlers({ onFinal:onRecognized }); }, [onRecognized]);
   useEffect(()=>{ let mounted=true; void providersAsked.then(p=>{if(mounted)setProviders(p);}); return ()=>{mounted=false;}; },[]);
@@ -269,7 +371,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     live.current = true;
     if (!demo) void warmFittingVoice();
     prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), NAME_QUESTION[voiceLang], voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
-    return () => { live.current = false; session.current?.stop(); session.current = null; stopSpeaking(); };
+    return () => { live.current = false; verifier.current?.abort(); session.current?.stop(); session.current = null; stopSpeaking(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -300,6 +402,9 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
 
   const active = draft.items[draft.active] ?? draft.items[0];
   const activeIdx = draft.items.indexOf(active);
+  useEffect(() => {
+    if (listening && active.garment) prepareSpeech([garmentLabel(active.garment,voiceLang)],voiceLang);
+  },[listening,active.garment,voiceLang]);
   const provisional = useMemo<Measurements>(() => {
     if (!interim) return {};
     const {result} = fittingPhrase(interim,{item:activeIdx},true);
@@ -315,16 +420,32 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
     setPanel(next);
   };
   const micOn = listening || ls==='starting' || ls==='paused';
-  const pickGarment = (g: string) => {
+  const switching = useRef(false);
+  const pickGarment = async (g: string, index?: number) => {
+    if (switching.current) return;
+    switching.current = true;
+    verifier.current?.abort();
+    const mic = session.current;
+    const recording = mic?.isActive;
+    try {
+    if (recording) { setSettling(true); await mic.drain(); }
+    verifier.current?.abort();
+    mic?.clearAudioContext(); lastUnclear.current = undefined;
+    if (!live.current || phaseRef.current !== 'listening' || savedRef.current) return;
     const d = draftRef.current, cur = d.items[d.active];
     const nd: Draft = structuredClone(d);
-    if (!cur.garment || (cur.garment !== g && !Object.keys(cur.measurements).length)) nd.items[d.active].garment = g;
+    if (index !== undefined && nd.items[index]) nd.active = index;
+    else if (!cur.garment || (cur.garment !== g && !conv.current.hasUnresolvedItem(d.active) && !cur.decisions?.length && !cur.referencePhotoId && !cur.requirements && !cur.design && !Object.keys(cur.measurements).length)) nd.items[d.active].garment = g;
     else if (cur.garment !== g) {
       const found = nd.items.findIndex(it => it.garment === g);
       if (found >= 0) nd.active = found; else { nd.items.push({ garment: g, measurements: {} }); nd.active = nd.items.length - 1; }
     }
-    draftRef.current = nd; setDraft(nd); conv.current.context = { item: nd.active };
-    if (!session.current?.isActive && !demo) void toggleMic();
+    draftRef.current = nd; setDraft(nd); conv.current.selectGarment(); conv.current.context = { item: nd.active };
+    conv.current.deferProposal(d); setAwaitingField(undefined); setRepeat(false); sync();
+    } finally {
+      switching.current = false; setSettling(false);
+      if (recording && live.current && !savedRef.current) mic.resume();
+    }
   };
 
   const saveEdit = (v: string) => {
@@ -341,8 +462,9 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         conv.current.approved.add(`${edit.item}.${edit.key}=${n}`);
       } else delete nd.items[edit.item].measurements[edit.key];
       const open = conv.current.issue;
-      if (open && open.item === edit.item && open.key === edit.key) conv.current.issue = null;
+      if (open && open.item === edit.item && open.key === edit.key) conv.current.nextIssue();
       conv.current.pending = conv.current.pending.filter(p => !(p.item === edit.item && p.key === edit.key));
+      if (conv.current.heldFor(edit.item) === edit.suggested && edit.suggested !== undefined) conv.current.dismissHeld();
       setHeardValue(undefined); setAwaitingField(undefined); setRepeat(false); setNoWords(false);
     } else if (edit.key === 'price' || edit.key === 'advance') {
       const n = Number(v); nd[edit.key] = v.trim() && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined;
@@ -382,6 +504,8 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
               {allMs.length > 1 && <div className="pt-2 text-[15px] font-bold">{garmentLabel(it.garment, lang)}</div>}
               {it.catalogueTitle && <strong>{it.catalogueTitle}</strong>}
               {requirementLines(it.requirements,lang).map((line,i) => <p key={i} className="design-note">{line}</p>)}
+              {it.decisions?.filter(n=>n.kind==='question').map(n=><p key={n.id} className="design-note">{decisionLine(n,lang)}</p>)}
+              {it.referenceDetail && <p className="design-note">{it.referenceDetail}</p>}
               {it.design && <p className="design-note">{it.design}</p>}
               <div className="grid grid-cols-3">
                 {(Object.entries(it.measurements) as [FieldKey, number][]).map(([k, v], i) => (
@@ -439,7 +563,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
           <b className="block text-[19px] font-bold leading-tight">{t('newOrder', lang)}</b>
           <span className="en block text-en-sub text-ink-soft">{lang === 'hi' ? 'पर्ची' : 'Slip'} {'NP-' + String(slipNo).padStart(4, '0')}</span>
         </div>
-        <IconButton icon="keyboard" label={t('typeInstead', lang)} tone="raised" onClick={() => setTyping((x) => !x)} />
+        <IconButton icon="keyboard" label={t('typeInstead', lang)} tone="raised" onClick={() => document.getElementById('cmd-in')?.focus()} />
       </div>
 
       <div className="flex items-center gap-2.5 px-5 pt-0.5">
@@ -455,17 +579,20 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         <button type="button" className="h-11 rounded-sm bg-tape px-4 font-bold text-ink" onClick={() => { const d = { ...unsaved, orderedOn: unsaved.orderedOn ?? openedOn }; draftRef.current = d; setDraft(d); setUnsaved(undefined); }}>{lang === 'hi' ? 'खोलें' : 'Open'}</button>
         <button type="button" className="h-11 rounded-sm px-3 font-semibold shadow-[inset_0_0_0_2px_currentColor]" onClick={() => { dropUnsaved(); setUnsaved(undefined); }}>{lang === 'hi' ? 'हटाएँ' : 'Discard'}</button>
       </div>}
-      {/* Pick the garment first: the board then shows that garment's measurements, and the mic starts. */}
-      <div className="garment-picker mx-5 mt-3" role="group" aria-label={lang==='hi'?'क्या बना रहे हैं?':'What are you making?'}>
-        {PICK.map(g=><button type="button" key={g} aria-pressed={active.garment===g} onClick={()=>pickGarment(g)}>{garmentLabel(g,lang)}</button>)}
-      </div>
-      <div className="mx-5 mt-3"><button type="button" className="voice-record" aria-pressed={micOn} onClick={toggleMic} disabled={settling || speaking || !!demo}>
-        <Icon name={micOn?'pause':'mic'} size={23}/>{micOn ? (lang==='hi'?'रिकॉर्डिंग रोकें':'Stop recording') : (lang==='hi'?'माइक चालू करें':'Start microphone')}
-      </button></div>
-      <MeasurementBoard draft={draft} lang={lang} landed={landed} previous={prev[active.garment??'-']}
+      <label className="garment-choice">{lang==='hi'?'कपड़ा':'Garment'}
+        <select aria-label={lang==='hi'?'कपड़ा':'Garment'} value={active.garment ?? ''} onChange={e=>pickGarment(e.target.value)}>
+          <option disabled value="">{lang==='hi'?'कपड़ा चुनें':'Choose garment'}</option>
+          {PICK.map(g=><option key={g} value={g}>{garmentLabel(g,lang)}</option>)}
+        </select></label>
+      <MeasurementBoard key={activeIdx+':'+(active.garment ?? '')} update={editItem=>{
+        const d=draftRef.current;
+        if(!d.items[activeIdx] || d.items[activeIdx].garment!==active.garment) return;
+        const next={...d,items:d.items.map((it,i)=>i===activeIdx?editItem(it):it)};
+        draftRef.current=next; setDraft(next);
+      }} draft={draft} lang={lang} landed={landed} previous={prev[active.garment??'-']}
         flagged={issue?.item===activeIdx?issue.key:undefined} unchecked={unchecked} provisional={provisional} awaiting={awaitingField}
         noWords={noWords} unclear={repeat} heardValue={heardValue} processing={ls==='processing' || settling}
-        onItem={index=>{setDraft(d=>({...d,active:index}));setHeardValue(undefined);setAwaitingField(undefined);setRepeat(false);}}
+        onItem={index=>void pickGarment(draft.items[index].garment ?? '',index)}
         onEdit={(key,suggested)=>setEdit({kind:'m',item:activeIdx,key,suggested})}
         carried={initial?.repeatFrom === undefined || carriedOk ? [] : (Object.keys(initial.items[activeIdx]?.measurements ?? {}) as FieldKey[])
           .filter((k) => !retaken.has(activeIdx + '.' + k) && draft.items[activeIdx]?.measurements[k] === initial.items[activeIdx]?.measurements[k])}
@@ -484,14 +611,17 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         {/* A question, not a decision: one tap applies it, or it is dropped. */}
         {proposal && (
           <div className="mx-5 mt-3 rounded-md border-2 border-dashed border-[#6F8BDB] bg-sheet p-3.5 text-ink" role="status">
-            <p className="text-[15px] font-bold text-[#2B4FB8]">{proposal.change ? (lang === 'hi' ? 'बदलाव का सुझाव · अभी कुछ नहीं बदला' : 'Suggested change · nothing changed yet') : (lang === 'hi' ? 'सवाल सुना, कुछ नहीं बदला' : 'Heard a question; nothing changed')}</p>
+            <p className="text-[15px] font-bold text-[#2B4FB8]">{proposal.change ? (lang === 'hi' ? 'बदलाव का सुझाव · अभी कुछ नहीं बदला' : 'Suggested change · nothing changed yet') : (lang === 'hi' ? 'इस सुझाव की पुष्टि करें' : 'Confirm this suggestion')}</p>
             <p className="mt-1 text-[18px] font-semibold leading-snug">“{proposal.text}”</p>
+            {!proposal.change && proposal.result.items.some(it=>Object.keys(it.measurements).length) && <p className="mt-1">
+              {garmentLabel(draft.items[conv.current.proposal?.item ?? activeIdx]?.garment,lang)} · {proposal.result.items.flatMap(it=>Object.entries(it.measurements).map(([key,value])=>fieldLabel(key as FieldKey,lang)+' '+fmtNum(value!)+'″')).join(', ')}
+            </p>}
             {proposal.change && <p className="mt-2 flex items-baseline gap-2 text-[20px] font-bold"><span>{fieldLabel(proposal.change.key, lang)}</span>
               <span className="num text-ink-3 line-through">{fmtNum(proposal.change.from)}″</span><span aria-hidden="true">→</span><span className="num text-[#2B4FB8]">{fmtNum(proposal.change.to)}″</span></p>}
             <div className="mt-3 grid grid-cols-2 gap-2.5">
               <button type="button" onClick={() => { const step = conv.current.acceptProposal(draftRef.current, proposal, phaseRef.current); const nd = withLog(draftRef.current, step.draft, 'voice', proposal.text); draftRef.current = nd; setDraft(nd); if (step.landed) setLanded(step.landed); setProposal(undefined); sync(); }}
                 className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'यही लगाएँ' : 'Apply it'}</button>
-              <button type="button" onClick={() => setProposal(undefined)} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'रहने दें' : 'Leave it'}</button>
+              <button type="button" onClick={() => { conv.current.dismissProposal(); sync(); }} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'रहने दें' : 'Leave it'}</button>
             </div>
           </div>
         )}
@@ -501,12 +631,12 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
             <div className="flex items-center gap-2 text-[15px] font-bold text-red"><Icon name="alert" size={18} />{lang === 'hi' ? 'नाप जाँच' : 'Naap Check'}</div>
             <p className="mt-1 text-[18px] font-semibold leading-snug">{issuePrompt(issue, lang, draft.customerName)}</p>
             <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => { const c = conv.current; c.accepted.add(issueTag(draft, issue)); c.issue = null; c.approveAsked(draftRef.current); sync(); }} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, सही है' : 'Yes, correct'}</button>
+              <button type="button" onClick={() => { conv.current.confirmIssue(draftRef.current); sync(); }} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, सही है' : 'Yes, correct'}</button>
               <button type="button" onClick={() => { const nd = structuredClone(draft);
                 if (issue.prev !== undefined) nd.items[issue.item].measurements[issue.key] = issue.prev;
                 else delete nd.items[issue.item].measurements[issue.key];
                 conv.current.context = {item:issue.item,field:issue.key,awaiting:true};
-                conv.current.issue = null; const logged = withLog(draftRef.current, nd, 'tap'); draftRef.current = logged; setDraft(logged); sync(); }}
+                conv.current.nextIssue(); const logged = withLog(draftRef.current, nd, 'tap'); draftRef.current = logged; setDraft(logged); sync(); }}
                 className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{issue.prev !== undefined ? (lang === 'hi' ? `पुराना रखो (${issue.prev})` : `Keep ${issue.prev}`) : (lang === 'hi' ? 'फिर बोलूँगी' : 'I will repeat')}</button>
             </div>
           </div>
@@ -534,7 +664,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
       <div className="mx-5 mt-2 text-sm text-ink-soft">
         {providers.groq && DEBUG ? <label>{lang==='hi'?'आवाज़ पहचान':'Recognition'} <select aria-label={lang==='hi'?'आवाज़ पहचान':'Recognition engine'} className="rounded-sm border border-ink-soft bg-ink px-2 py-1 text-sheet"
           disabled={micOn || settling} value={preferredEngine} onChange={e=>{const v=e.target.value as VoiceEngine;onEngineChange(v);setEngineStatus(v);}}>
-          <option value="local">{lang==='hi'?'इस कंप्यूटर पर':'On this computer'}</option><option value="groq">{lang==='hi'?'ऑडियो Groq को भेजें':'Send audio to Groq'}</option></select></label> :
+          <option value="local">{lang==='hi'?'इस कंप्यूटर पर':'On this computer'}</option><option value="groq">{lang==='hi'?'ऑनलाइन आवाज़ पहचान':'Online speech recognition'}</option></select></label> :
           DEBUG && engineStatus!=='browser' && (lang==='hi'?'आवाज़ पहचान · इस कंप्यूटर पर':'Recognition · On this computer')}
         {engineStatus==='fallback' && <p role="status">{lang==='hi'?'Groq उपलब्ध नहीं है। अब इस कंप्यूटर पर सुन रहे हैं।':'Groq is unavailable. Using local recognition.'}</p>}
         {engineStatus==='browser' && <p role="status">{lang==='hi'?'ब्राउज़र की आवाज़ पहचान चालू है।':'Using browser speech recognition.'}</p>}
@@ -552,17 +682,18 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
           <ol>{heard.map((line,i)=><li key={i}>{line}</li>)}</ol></details>}
       </section>
 
-      {typing && (
-        <form className="mx-5 mt-4 flex gap-2" onSubmit={(e) => {
-          e.preventDefault();
-          if (typed.trim()) { handleText(typed); setTyped(''); }
-        }}>
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t('typeInstead', lang)} aria-label={t('typeInstead', lang)}
-            className="h-12 flex-1 rounded-sm border border-ink-soft bg-sheet px-3 text-base text-ink" />
-          <button type="submit" aria-label={t('done', lang)} disabled={!typed.trim()}
-            className="grid h-12 w-12 place-items-center rounded-sm bg-tape text-ink disabled:opacity-50"><Icon name="arrow" size={18} /></button>
-        </form>
-      )}
+      <form className="cmdbar mx-5 mt-4" onSubmit={(e) => {
+        e.preventDefault();
+        if (typed.trim()) { handleText(typed); setTyped(''); }
+      }}>
+        <label className="cmd-lbl" htmlFor="cmd-in">{lang === 'hi' ? 'बोलिए, या यहाँ लिखिए' : 'Say it, or type it here'}</label>
+        <div className="cmd-row">
+          <input id="cmd-in" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" inputMode="text" enterKeyHint="send"
+            placeholder={lang === 'hi' ? 'कमर 24, छाती 34, लंबाई 42' : 'waist 24, chest 34, length 42'} aria-label={t('typeInstead', lang)} />
+          <button type="submit" aria-label={t('done', lang)} disabled={!typed.trim()}><Icon name="arrow" size={18} /></button>
+        </div>
+        <div className="cmd-eg" aria-hidden="true">{(lang === 'hi' ? ['कमर 24', 'छाती 34 कमर 30', 'कंधा 15 बाजू 22'] : ['waist 24', 'chest 34 waist 30', 'shoulder 15 sleeve 22']).map((x) => <button type="button" key={x} onClick={() => setTyped(x)}>{x}</button>)}</div>
+      </form>
       </section>
 
       {/* paper panel */}
@@ -589,6 +720,7 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         {match?.preferences && <p className="draft-note">{t('preferences',lang)} · {match.preferences}</p>}
         <button className="text-button catalogue-link" onClick={() => openPanel('catalogue')}><Icon name="hanger" size={17}/>{t('addFromCatalogue',lang)}</button>
 
+        <LiveSlip draft={draft} lang={lang} landed={landed} />
         {/* delivery and money */}
         <div className="mx-5 mt-4 grid grid-cols-2 gap-2">
           <label className="col-span-2 flex min-h-14 items-center justify-between gap-2 rounded-md bg-sheet px-3.5 ring-1 ring-rule">
@@ -632,8 +764,9 @@ export default function OrderScreen({ micRef, micDevice, onDeviceChange, preferr
         </div>
       </div>
 
+      {photoError && <p role="alert">{lang==='hi'?'फ़ोटो सहेज नहीं पाए।':'Could not save the reference photo.'}</p>}
       {panel === 'catalogue' && <Sheet title={t('catalogue',lang)} onClose={() => setPanel(null)}>
-        <DesignGallery lang={lang} onChoose={(design) => { setDraft((d) => addDesign(d,design)); setPanel('work'); }} />
+        <DesignGallery lang={lang} onChoose={async (design) => { try { const selected = await designWithPhoto(design); setDraft((d) => addDesign(d, selected)); setPanel('work'); } catch { setPhotoError(true); } }} />
         <button className="secondary wide" onClick={() => setPanel(null)}>{t('cancel',lang)}</button>
       </Sheet>}
       {panel === 'work' && <WorkSheet value={draft} lang={lang} onClose={() => setPanel(null)} onSave={(work) => {
