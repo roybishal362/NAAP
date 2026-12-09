@@ -88,11 +88,19 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
   };
   const field = (key: 'shopName' | 'tailorName' | 'shopPhone' | 'shopAddress', hi: string, en: string, type = 'text', auto?: string) =>
     <label className="field" key={key}>{t(hi, en)}<input value={s[key] ?? ''} type={type} autoComplete={auto} maxLength={key === 'shopAddress' ? 300 : 120} onChange={(e) => set({ [key]: e.target.value })} /></label>;
+  /** Sample shop only: removes what visitors added and seeds it fresh. The real book ('naap') is never touched. */
+  const restartSample = async () => {
+    if (!sampleShop || db.name !== 'naap.demo') return;
+    if (!confirm(t('नमूना दुकान फिर से शुरू करें? यहाँ जोड़े गए ऑर्डर हट जाएँगे। आपकी अपनी बही पर कोई असर नहीं होगा।', 'Start the sample shop again? Orders added here are removed. Your own book is not touched.'))) return;
+    await db.delete();
+    for (const k of ['naap.demo.unsavedDraft', 'naap.demo.words']) localStorage.removeItem(k);
+    location.assign('/app?sample&lang=' + s.lang);
+  };
   const days = s.lastBackupAt ? Math.floor((Date.now() - s.lastBackupAt) / 864e5) : undefined;
 
   return <div className="main">
     <div className="pagehead"><div className="titles"><h1>{t('सेटिंग', 'Settings')}</h1><p>{t('सब कुछ इसी फ़ोन पर सेव होता है', 'Everything is saved on this phone')}</p></div></div>
-    {sampleShop && <p className="card card-pad chip-sample" style={{ marginBottom: 16 }}>{t('यह नमूना दुकान है। यहाँ के बदलाव अगली बार मिट जाएँगे।', 'This is the sample shop. Changes here are wiped next visit.')}</p>}
+    {sampleShop && <div className="card card-pad chip-sample stack" style={{ marginBottom: 16 }}><p>{t('यह नमूना दुकान है। यहाँ जोड़े गए ऑर्डर इसी फ़ोन पर रहते हैं, जब तक आप इसे फिर से शुरू न करें।', 'This is the sample shop. Orders you add here stay on this phone until you start it again.')}</p><button className="btn btn-secondary" onClick={() => void restartSample()}><I n="undo" s={20} />{t('नमूना दुकान फिर से शुरू करें', 'Start the sample shop again')}</button></div>}
     <div className="grid2">
       <section className="card card-pad stack">
         <h2 className="t-section">{t('दुकान', 'Shop')}</h2>
