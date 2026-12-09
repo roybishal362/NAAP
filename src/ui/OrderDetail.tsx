@@ -14,7 +14,7 @@ import type { Draft } from '../lib/draft.ts';
 import { fieldLabel, fmtDate, garmentFields, garmentLabel, receiptText, type Lang } from '../lib/format.ts';
 import { DesignEditor, type DesignInput } from '../app/Catalogue.tsx';
 import { addPayment, editMeasurements, fitHistory, markFitted, repeatBase, setStatus, STAGES, undoStatus, type PaymentMethod, type Status } from '../lib/history.ts';
-import { balanceOf, dueText, garmentsLine, hiAgree, isLate, lateDays, nextStatus, orderNo, payMethodLabel, readyMessage, totals, waLink } from '../lib/orders.ts';
+import { balanceOf, dueText, enIs, garmentsLine, hiAgree, isLate, lateDays, nextStatus, orderNo, payMethodLabel, readyMessage, totals, waLink } from '../lib/orders.ts';
 import { requirementLines } from '../lib/requirements.ts';
 import { reminderFile } from '../lib/schedule.ts';
 import type { FieldKey } from '../lib/vocab.ts';
@@ -95,7 +95,7 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
   </section>;
 
   const message = o.status === 'ready' ? readyMessage(o, shop, lang)
-    : t(`*${shop.shopName}*\n${nm(o.customerName, lang)} जी, ${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ट्रायल के लिए तैयार ${hiAgree(o).hai}। कृपया दुकान आ जाइए।`, `*${shop.shopName}*\n${nm(o.customerName, lang)}, your ${garmentsLine(o, 'en').toLowerCase()} is ready for a trial. Please come to the shop.`);
+    : t(`*${shop.shopName}*\n${nm(o.customerName, lang)} जी, ${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ट्रायल के लिए तैयार ${hiAgree(o).hai}। कृपया दुकान आ जाइए।`, `*${shop.shopName}*\n${nm(o.customerName, lang)}, your ${garmentsLine(o, 'en').toLowerCase()} ${enIs(o)} ready for a trial. Please come to the shop.`);
   // The customer's own copy (the old "saved" receipt): measurements, bill, every payment and the balance.
   const slipShop = o.studio ?? shop;
   const slip = receiptText({ ...o, customerName: nm(o.customerName, lang), homeName: undefined, studio: { ...slipShop, shopName: nm(slipShop.shopName, lang), tailorName: nm(slipShop.tailorName, lang) } }, nm(shop.shopName, lang) || 'Naap', orderNo(o));

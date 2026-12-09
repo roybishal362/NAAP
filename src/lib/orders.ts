@@ -46,8 +46,11 @@ export function track(o: Order, today = new Date()) {
 export function garmentsLine(o: Pick<Order, 'items'>, lang: Lang) {
   const counts = new Map<string, number>();
   for (const it of o.items) counts.set(it.garment ?? '', (counts.get(it.garment ?? '') ?? 0) + 1);
-  return [...counts].map(([g, n]) => (n > 1 ? n + ' ' : '') + garmentLabel(g || undefined, lang)).join(' + ');
+  return [...counts].map(([g, n]) => (n > 1 ? n + ' ' : '') + garmentLabel(g || undefined, lang) + (n > 1 && lang === 'en' ? 's' : '')).join(' + ');
 }
+
+/** English verb for the order's garments: "your blouse is", "your 2 blouses are". */
+export const enIs = (o: Pick<Order, 'items'>) => (o.items.length > 1 ? 'are' : 'is');
 
 /**
  * Hindi agreement with the order's garments. Several garments are plural ("आपके 2 ब्लाउज़ तैयार हैं"); one feminine
@@ -134,7 +137,7 @@ export function dueReminder(o: Order, shop: { shopName: string; upiId?: string }
   const upi = upiLink(shop.upiId, shop.shopName, bal, orderNo(o)) ? shop.upiId : undefined;
   return lang === 'hi'
     ? [`*${shop.shopName}*`, `नमस्ते ${nm(o.customerName, lang)} जी।`, bal > 0 ? `${hiAgree(o).ka === 'की' ? 'आपकी' : 'आपके'} ${garmentsLine(o, 'hi')} का ${money(bal)} बाकी है।` : `${hiAgree(o).aap} ${garmentsLine(o, 'hi')} ${o.delivery ? dueText(o, 'hi').toLowerCase() : `बन ${hiAgree(o).raha} ${hiAgree(o).hai}`}।`, ...(upi ? [`UPI: ${upi}`] : []), `ऑर्डर ${orderNo(o)}`].join('\n')
-    : [`*${shop.shopName}*`, `Hello ${nm(o.customerName, lang)}.`, bal > 0 ? `${money(bal)} is due for your ${garmentsLine(o, 'en').toLowerCase()}.` : `Your ${garmentsLine(o, 'en').toLowerCase()} is in work.`, ...(upi ? [`UPI: ${upi}`] : []), `Order ${orderNo(o)}`].join('\n');
+    : [`*${shop.shopName}*`, `Hello ${nm(o.customerName, lang)}.`, bal > 0 ? `${money(bal)} is due for your ${garmentsLine(o, 'en').toLowerCase()}.` : `Your ${garmentsLine(o, 'en').toLowerCase()} ${enIs(o)} in work.`, ...(upi ? [`UPI: ${upi}`] : []), `Order ${orderNo(o)}`].join('\n');
 }
 
 export const waLink = (phone: string | undefined, text: string) => {
@@ -166,10 +169,10 @@ export function briefText(d: ShopDay, lang: Lang, now = new Date()) {
   const parts: string[] = [];
   if (due) parts.push(hi ? `आज ${due} डिलीवरी ${due > 1 ? 'हैं' : 'है'}: ${readyDue} तैयार, ${due - readyDue} अभी बन ${due - readyDue === 1 ? 'रहा है' : 'रहे हैं'}।` : `${many(due, 'delivery', 'deliveries')} today: ${readyDue} ready, ${due - readyDue} still in work.`);
   else parts.push(hi ? 'आज कोई डिलीवरी नहीं है।' : 'No deliveries today.');
-  for (const o of d.late.slice(0, 2)) parts.push(hi ? `${nm(o.customerName, lang)} ${hiAgree(o).ka} ${garmentsLine(o, 'hi')} ${lateDays(o, now)} दिन लेट ${hiAgree(o).hai}।` : `${nm(o.customerName, lang)}'s ${garmentsLine(o, 'en').toLowerCase()} is ${many(lateDays(o, now), 'day')} late.`);
+  for (const o of d.late.slice(0, 2)) parts.push(hi ? `${nm(o.customerName, lang)} ${hiAgree(o).ka} ${garmentsLine(o, 'hi')} ${lateDays(o, now)} दिन लेट ${hiAgree(o).hai}।` : `${nm(o.customerName, lang)}'s ${garmentsLine(o, 'en').toLowerCase()} ${enIs(o)} ${many(lateDays(o, now), 'day')} late.`);
   if (d.late.length > 2) parts.push(hi ? `और ${d.late.length - 2} ऑर्डर लेट हैं।` : `${many(d.late.length - 2, 'more order')} ${d.late.length === 3 ? 'is' : 'are'} late.`);
   const waiting = d.ready.filter((o) => waitingDays(o, now.getTime()) >= 3);
-  if (waiting.length) parts.push(hi ? `${waiting.length} कपड़े 3 दिन से ज़्यादा से तैयार रखे हैं।` : `${waiting.length} finished garments have waited over 3 days.`);
+  if (waiting.length) parts.push(hi ? `${waiting.length} कपड़े 3 दिन से ज़्यादा से तैयार रखे हैं।` : `${many(waiting.length, 'finished order')} ${waiting.length === 1 ? 'has' : 'have'} waited over 3 days.`);
   const cash = collectableToday(d);
   if (cash > 0) parts.push(hi ? `आज ${money(cash)} तक मिल सकते हैं।` : `Up to ${money(cash)} can come in today.`);
   return parts.join(' ');

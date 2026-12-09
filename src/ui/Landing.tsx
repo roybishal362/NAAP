@@ -58,7 +58,7 @@ function useSpokenFit(sheet: RefObject<HTMLElement | null>, total: number) {
 function MiniDue({ lang }: { lang: Lang }) {
   const t = (h: string, e: string) => lang === 'hi' ? h : e;
   const rows: [string, string, string, string][] = [
-    ['Babita Devi', '2 ' + garmentLabel('blouse', lang), t('2 दिन लेट', '2 d late'), 'late'],
+    ['Babita Devi', '2 ' + garmentLabel('blouse', lang) + (lang === 'en' ? 's' : ''), t('2 दिन लेट', '2 d late'), 'late'],
     ['Mousumi Das', garmentLabel('blouse', lang), t('तैयार', 'Ready'), 'ok'],
     ['Pooja Singh', garmentLabel('kurti', lang) + ' + ' + garmentLabel('salwar', lang), t('कल', 'Tomorrow'), ''],
   ];

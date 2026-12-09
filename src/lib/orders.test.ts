@@ -13,6 +13,11 @@ describe('order rules every screen shares', () => {
     assert.equal(orderNo({ id: 7 }), 'NP-0007');
     assert.equal(balanceOf(o({ price: 800, advance: 200, payments: [{ at: 1, amount: 300 }] })), 300);
     assert.equal(garmentsLine(o({ items: [{ garment: 'blouse', measurements: {} }, { garment: 'blouse', measurements: {} }, { garment: 'lehenga', measurements: {} }] }), 'hi'), '2 ब्लाउज़ + लहंगा');
+    const two = o({ customerName: 'Babita', items: [{ garment: 'blouse', measurements: {} }, { garment: 'blouse', measurements: {} }] });
+    assert.equal(garmentsLine(two, 'en'), '2 Blouses');
+    assert.equal(garmentsLine(o({}), 'en'), 'Blouse');
+    assert.match(readyMessage(two, { shopName: 'Tara' }, 'en'), /your 2 blouses are ready/);
+    assert.match(readyMessage(o({}), { shopName: 'Tara' }, 'en'), /your blouse is ready/);
   });
 
   it('late means past due and not ready; ready waiting is not late', () => {
