@@ -87,7 +87,9 @@ export class FittingVoice {
   get hasFailed() { return this.failed; }
   // Browser recognition owns its acoustic processing. Raw capture can listen during playback on devices with AEC.
   get canInterrupt() { return !this.browser && this.stream?.getAudioTracks()[0]?.getSettings().echoCancellation === true; }
-  get quiet() { return this.active && !this.paused && !this.count && !this.browserHearing && !this.segments.hearing && Date.now()-this.lastSound >= 660; }
+  // The phone's own recogniser can report "hearing" for as long as a shop is noisy, with no words at all: after 4 s
+  // without a word that is not the tailor talking, and Naap may ask her question.
+  get quiet() { return this.active && !this.paused && !this.count && !(this.browserHearing && Date.now()-this.lastSound < 4000) && !this.segments.hearing && Date.now()-this.lastSound >= 660; }
   setHandlers(h: Partial<SessionHandlers>) { this.h = {...this.h,...h}; }
   async start() {
     this.active = true;

@@ -85,6 +85,35 @@ export function readReply(reply: string, open: OpenQuestion, current: number | u
   return { phrase: `${label} ${n}` };
 }
 
+/** Without the model: which measurement a vague sentence is about, from its own words ("नीचे से" = the hem = length).
+ *  Only a field this garment has; undefined when the words do not say. */
+export function guessField(text: string, garment: string | undefined): FieldKey | undefined {
+  const t = ' ' + normalize(text) + ' ';
+  const has = (re: RegExp) => re.test(t);
+  const keys = garmentFields(garment);
+  const sleeve = has(/ (?:बाजू|बांह|baju|bazu|banh|sleeve|sleeves) /u);
+  const order: [FieldKey, boolean][] = [
+    ['sleeve_round', sleeve && has(/ (?:गोलाई|मोटाई|golai|motai|round|loose|tight|ढीली|ढीला|टाइट|dheeli|dhili|dheela) /u)],
+    ['sleeve_length', sleeve],
+    ['neck_back', has(/ (?:गला|गले|gala|gale|neck) /u) && has(/ (?:पीछे|peeche|piche|back) /u)],
+    ['neck_front', has(/ (?:गला|गले|gala|gale|neck) /u)],
+    ['waist', has(/ (?:कमर|kamar|waist) /u)],
+    ['shoulder', has(/ (?:कंधा|कंधे|kandha|kandhe|shoulder|shoulders) /u)],
+    ['chest', has(/ (?:छाती|सीना|chhati|chati|seena|chest) /u)],
+    ['hip', has(/ (?:हिप|सीट|hip|seat) /u)],
+    ['bottom', has(/ (?:मोहरी|mohri|bottom) /u)],
+    ['length', has(/ (?:नीचे|लंबाई|लंबा|लंबी|neeche|niche|lambai|lamba|lambi|length|long|short|shorter|longer) /u)],
+  ];
+  return order.find(([key, said]) => said && keys.includes(key))?.[0];
+}
+
+/** The question Naap asks without the model when she can tell the measurement: one field, which way, how much. */
+export function fieldQuestion(field: FieldKey, way: Way | undefined, lang: Lang): string {
+  const label = fieldLabel(field, lang);
+  if (lang === 'hi') return way ? `${label}: कितने इंच ${way === 'down' ? 'कम' : 'ज़्यादा'}? या पूरा नाप बोलिए।` : `${label}: नया नाप बोलिए।`;
+  return way ? `${label}: how many inches ${way === 'down' ? 'less' : 'more'}? Or say the full measurement.` : `${label}: say the new measurement.`;
+}
+
 export type Asked = { text: string; field?: FieldKey } | 'silent' | undefined;
 
 /** Check the model's question: female voice, short, and no number that was neither said nor already on the slip. */

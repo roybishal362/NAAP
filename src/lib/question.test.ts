@@ -57,3 +57,17 @@ it('the reply to "how much?": a small amount is a change BY it, a big number is 
   for (const t of ['कमर तीस', 'chai le aao', 'नहीं', 'Priya ji ka blouse', 'नीचे से कितने इंच कम करनी है लंबाई'])
     assert.equal(readReply(t, length, 40, 'hi'), undefined, t);
 });
+
+it('without the model, the rules still tell which measurement and which way, and ask one question', async () => {
+  const { guessField, fieldQuestion, direction } = await import('./question.ts');
+  assert.equal(guessField('neeche se thoda sa kam kar do', 'kurti'), 'length');
+  assert.equal(guessField('बाजू थोड़ी छोटी कर दो', 'blouse'), 'sleeve_length');
+  assert.equal(guessField('baju thodi dheeli rakhna', 'blouse'), 'sleeve_round');
+  assert.equal(guessField('peeche gala thoda gehra', 'blouse'), 'neck_back');
+  assert.equal(guessField('gala thoda gehra karo', 'blouse'), 'neck_front');
+  assert.equal(guessField('kamar thodi dheeli', 'kurti'), 'waist');
+  assert.equal(guessField('fitting thodi tight hai', 'kurti'), undefined, 'the words do not say which: the model or the general question decides');
+  assert.equal(guessField('mohri thodi kam', 'blouse'), undefined, 'a blouse has no mohri');
+  assert.equal(fieldQuestion('length', direction('neeche se thoda kam'), 'hi'), 'लंबाई: कितने इंच कम? या पूरा नाप बोलिए।');
+  assert.equal(fieldQuestion('waist', undefined, 'en'), 'Waist: say the new measurement.');
+});

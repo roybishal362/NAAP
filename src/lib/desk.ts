@@ -11,7 +11,7 @@ import { fittingIntroduction } from './dictation.ts';
 import { normalize } from './parse.ts';
 import { nameKey } from './translit.ts';
 import { GARMENTS } from './vocab.ts';
-import { garmentLabel, type Lang } from './format.ts';
+import { garmentLabel, type Lang, FEMININE_GARMENTS } from './format.ts';
 import { understand } from './ask.ts';
 import type { Order } from './db.ts';
 
@@ -164,8 +164,6 @@ export function yesNo(text: string): 'yes' | 'no' | undefined {
   if (words.every(w => YES.has(w)) && words.some(w => !['है', 'हैं', 'hai', 'hain', 'is', 'it', 'she', 'he'].includes(w))) return 'yes';
 }
 
-// Garments said with की in Hindi ("कविता जी की कुर्ती", "फ़रहान जी की शर्ट"); the rest take का.
-const FEMININE = new Set(['kurti', 'salwar', 'pant', 'shirt', 'frock', 'sherwani']);
 /** What Naap says after the front desk understood a fitting: what it understood, what it remembers, then ONE question. */
 export function deskReply(reading: DeskReading, lang: Lang, memory?: DeskMemory): string {
   const hi = lang === 'hi';
@@ -173,7 +171,7 @@ export function deskReply(reading: DeskReading, lang: Lang, memory?: DeskMemory)
   const name = reading.name;
   const g = reading.garments[0];
   const label = g ? garmentLabel(g, lang) : '';
-  const what = name && g ? (hi ? `${name} जी ${FEMININE.has(g) ? 'की' : 'का'} ${label}।` : `${name}'s ${label.toLowerCase()}.`)
+  const what = name && g ? (hi ? `${name} जी ${FEMININE_GARMENTS.has(g) ? 'की' : 'का'} ${label}।` : `${name}'s ${label.toLowerCase()}.`)
     : name ? (hi ? `ठीक है, ${name} जी का नाप।` : `Okay, ${name}.`)
     : g ? (hi ? `${label} का नाप।` : `A ${label.toLowerCase()}.`) : '';
   const asking = Boolean(memory?.confirmName || memory?.twoMatches);

@@ -1,7 +1,7 @@
 import { chosenPosition, garmentTarget } from '../lib/garmentTarget.ts';
 import { fittingRecordLines } from '../lib/fittingRecord.ts';
 import { fitClarification } from '../lib/fittingQuestions.ts';
-import { askQuestion, direction, FALLBACK_QUESTION, namesPart, readReply, vagueFitting, type OpenQuestion } from '../lib/question.ts';
+import { askQuestion, direction, FALLBACK_QUESTION, fieldQuestion, guessField, namesPart, readReply, vagueFitting, type OpenQuestion } from '../lib/question.ts';
 import { stitchingQuote, unbasedStitching } from '../lib/stitchingQuote.ts';
 import { resolveFittingCustomer, rememberedFits, savedFits, distinctFits, lastFit, type SavedFit, reusableChoices, type DesignPreference } from '../lib/fittingMemory.ts';
 import { specialistJobs } from '../lib/fittingRouter.ts';
@@ -564,13 +564,19 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const d = draftRef.current, it = d.items[d.active];
     const turn = ++questionTurn.current;
     void (async () => {
-      const asked = providers.groq ? await askQuestion(text, it?.garment, it?.measurements ?? {}, voiceLang, AbortSignal.timeout(2600)) : undefined;
+      const asked = providers.groq ? await askQuestion(text, it?.garment, it?.measurements ?? {}, voiceLang, AbortSignal.timeout(3400)) : undefined;
       if (!live.current || turn !== questionTurn.current || draftRef.current !== d || phaseRef.current !== 'listening') return;
       if (asked === 'silent' && !fallback) return;      // the agent judged it talk between people
-      const line = asked && asked !== 'silent' ? asked.text : fallback ?? (namesPart(text) ? FALLBACK_QUESTION[voiceLang] : undefined);
+      // Without the model (offline, slow, rate limited) the rules still read which measurement and which way.
+      const guess = guessField(text, it?.garment), way = direction(text);
+      let line: string | undefined, field: FieldKey | undefined;
+      if (asked && asked !== 'silent') { line = asked.text; field = asked.field ?? guess; }
+      else if (fallback) line = fallback;
+      else if (guess) { line = fieldQuestion(guess, way, voiceLang); field = guess; }
+      else if (namesPart(text)) line = FALLBACK_QUESTION[voiceLang];
       if (!line) return;
       // A question about one measurement: the reply ("एक इंच") is read against it, in the direction the first sentence gave.
-      openQuestion.current = asked && asked !== 'silent' && asked.field ? { field: asked.field, way: direction(text), scope: fitScope(d), at: performance.now(), was: it?.measurements[asked.field] } : undefined;
+      openQuestion.current = field ? { field, way, scope: fitScope(d), at: performance.now(), was: it?.measurements[field] } : undefined;
       const mic = session.current;
       if (mic?.isActive && !mic.quiet) { pendingQuestion.current = { text: line, draft: d, at: performance.now() }; return; }
       setFitPrompt(screenSpeech(line, lang)); void say(line);
@@ -655,7 +661,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const waiting = pendingQuestion.current;
       if (waiting) {
         pendingQuestion.current = undefined;
-        if (performance.now() - waiting.at < 9000 && draftRef.current === waiting.draft) { setFitPrompt(screenSpeech(waiting.text, lang)); void say(waiting.text); return; }
+        // Still the same slip and garment (a note written meanwhile does not make the question stale).
+        if (performance.now() - waiting.at < 9000 && fitScope(draftRef.current) === fitScope(waiting.draft)) { setFitPrompt(screenSpeech(waiting.text, lang)); void say(waiting.text); return; }
       }
       const line = conv.current.prompt(draftRef.current);
       if (!line) return;
