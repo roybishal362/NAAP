@@ -630,7 +630,9 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         conv.current.closeName(); sync();
       }
       const missing = reading.garments.filter(g => !draftRef.current.items.some(it => it.garment === g));
-      if (missing.length) handleTextRef.current(missing.join(' '), false);
+      // The desk writes the garment itself; that word must not start a second desk turn ("kurti" alone), which made
+      // this turn stale and dropped its reply: Naap went silent after "Rekha ji aayi hain, kurti ka naap lena hai".
+      if (missing.length) { const open = deskOpen.current; deskOpen.current = false; handleTextRef.current(missing.join(' '), false); deskOpen.current = open; }
       const who = draftRef.current.customerName;
       deskOpen.current = !who && deskTurns.current < 3;
       let memory: DeskMemory | undefined;
