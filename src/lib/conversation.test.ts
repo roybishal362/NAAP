@@ -386,3 +386,22 @@ test('a pocket request is kept in her words, not lost', () => {
   s.hear('kurti'); s.hear('one left pocket for my phone');
   assert.match(s.d().items[0].requirements?.instructions ?? '', /left pocket for my phone/);
 });
+
+test('a suggestion she said yes to is not read back again: Naap says it is done', () => {
+  const s = session();
+  s.hear('ब्लाउज़');
+  const fit = { intent: 'order' as const, items: [{ garment: 'blouse', measurements: { chest: 34.5, waist: 28.5, shoulder: 14.25 } }], removals: [], warnings: [] };
+  s.c.suggestWork(s.d(), fit, 'पिछला नाप · #1');
+  assert.match(s.c.prompt(s.d()) ?? '', /यही लगाएँ\?$/, 'the suggestion is asked first');
+  const yes = s.hear('हाँ');
+  assert.equal(s.m().chest, 34.5); assert.equal(s.m().shoulder, 14.25);
+  assert.equal(yes.say, 'हो गया। 3 नाप लिख दिए।');
+  assert.equal(s.c.prompt(s.d()), null, 'no second read-back of the same values');
+  // One value, as after "neeche se ek inch kam": the new value is said back once.
+  s.hear('लंबाई 40'); s.c.prompt(s.d()); s.hear('हाँ');
+  const change = s.hear('लंबाई 1 इंच कम');
+  assert.ok(change.proposal?.change, 'a change by an amount is a proposal');
+  s.c.prompt(s.d());
+  assert.equal(s.hear('हाँ').say, 'हो गया, लंबाई अब 39।');
+  assert.equal(s.m().length, 39);
+});

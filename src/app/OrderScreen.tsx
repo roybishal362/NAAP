@@ -203,6 +203,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   const pendingQuestion = useRef<{ text: string; draft: Draft; at: number } | undefined>(undefined);
   // Naap asked how much to change one measurement: the next short reply ("एक इंच") answers it. `was` = its value when asked.
   const openQuestion = useRef<OpenQuestion & { scope: string; at: number; was?: number } | undefined>(undefined);
+  // While the front desk reads a sentence, the pause loop waits: her one reply covers the name check and the read-back.
+  const deskHold = useRef(0);
   const askVague = useRef<(text: string, fallback?: string) => void>(() => {});   // the slip identity Naap already asked "is this …?" about
   const handleTextRef = useRef<(text: string, fromMic?: boolean) => void>(() => {});
   const playback = useRef({ active: false, echoUntil: 0 });
@@ -580,7 +582,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const turn = ++deskEpoch.current;
     if (++deskTurns.current >= 3) deskOpen.current = false;
     const slip = draftRef.current.sessionUid;
-    void (async () => {
+    deskHold.current = performance.now() + 3600;
+    void (async () => { try {
       const ai = providers.groq ? await askDesk(text, voiceLang, AbortSignal.timeout(3200)) : undefined;
       const reading = ai ?? rulesDesk(text, await db.orders.toArray());
       if (!reading || !live.current || turn !== deskEpoch.current || draftRef.current.sessionUid !== slip || phaseRef.current !== 'listening') return;
@@ -629,7 +632,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const line = deskReply({ ...reading, name: who, garments }, voiceLang, memory);
       setFitPrompt(screenSpeech(line, lang));
       void say(line);
-    })();
+    } finally { if (turn === deskEpoch.current) deskHold.current = 0; } })();
   };
 
   // The cloud recognizer gave up and the phone's own took over: the phrase in flight was lost, so say so once.
@@ -643,6 +646,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const timer = window.setInterval(() => {
       const mic = session.current;
       if (openingSheet.current || worksheetListener.current || !mic?.quiet || playback.current.active || reviewing.current || phaseRef.current !== 'listening') return;
+      if (performance.now() < deskHold.current) return;
       const identity=pendingIdentity.current;
       if(identity && !identity.asked && identity.scope===identityKey(draftRef.current)) {
         identity.asked=true;

@@ -429,6 +429,17 @@ export class Conversation {
     const result = this.apply({ ...d,active:item }, structuredClone(p.result), phase, step);
     if (item !== d.active) { result.draft.active = d.active; this.context = {item:d.active}; }
     if (this.held[0]?.item === item && result.changed.some(k => k.startsWith(item+'.') && result.draft.items[item].measurements[k.split('.')[1] as FieldKey] === this.heldValue)) this.dismissHeld();
+    // She already heard these values and said yes: no second read-back, just "done" (the slip shows them all).
+    const written = p.result.items.flatMap(it => Object.entries(it.measurements))
+      .filter(([key,value]) => value !== undefined && result.draft.items[item]?.measurements[key as FieldKey] === value) as [FieldKey, number][];
+    if (written.length) {
+      this.approve(result.draft, written.map(([key,value]) => ({ item, key, value } as Heard)));
+      this.pending = this.pending.filter(h => !(h.item === item && written.some(([key,value]) => key === h.key && value === h.value)));
+      const [key, value] = written[0];
+      result.say = written.length === 1
+        ? (this.lang === 'hi' ? `हो गया, ${fieldLabel(key,'hi')} अब ${spokenNum(value,'hi')}।` : `Done, ${fieldLabel(key,'en').toLowerCase()} is now ${spokenNum(value,'en')}.`)
+        : (this.lang === 'hi' ? `हो गया। ${written.length} नाप लिख दिए।` : `Done. ${written.length} measurements written.`);
+    }
     return result;
   }
 
