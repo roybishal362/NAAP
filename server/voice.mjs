@@ -225,8 +225,8 @@ export const FREE_VOICES = {
   'hi-IN-MadhurNeural': 'Madhur', 'en-US-AndrewMultilingualNeural': 'Andrew', 'en-US-BrianMultilingualNeural': 'Brian',
   'bn-IN-TanishaaNeural': 'Tanishaa', 'bn-IN-BashkarNeural': 'Bashkar', 'en-IN-NeerjaNeural': 'Neerja', 'en-IN-PrabhatNeural': 'Prabhat',
 };
-// One speaker for Hindi and English: a multilingual voice, so Naap sounds like the same person in both languages.
-const ONE_VOICE = 'en-US-EmmaMultilingualNeural';
+// One speaker for Hindi and English: Swara (chosen 12 Dec 2026), a native Hindi voice that also reads English.
+const ONE_VOICE = 'hi-IN-SwaraNeural';
 const DEFAULT_VOICE = { hi: ONE_VOICE, en: ONE_VOICE, bn: 'bn-IN-TanishaaNeural' };
 const RATES = new Set(['-10%', '+0%', '+5%', '+10%', '+15%']);
 const LANG = { hi:'hi-IN', en:'en-IN', bn:'bn-IN' };

@@ -137,22 +137,46 @@ export function rulesDesk(text: string, orders: Order[]): DeskReading | undefine
   if (garments.length) return { intent: 'fitting', garments, say: '', source: 'rules' };
 }
 
-export interface DeskMemory { returning: boolean; pastFit: boolean; twoMatches: boolean }
+export interface DeskMemory { returning: boolean; pastFit: boolean; twoMatches: boolean; confirmName?: string }
 
-/** What Naap says after the front desk understood a fitting: confirmation, what it remembers, and the next question. */
+/** "Is this Priya Sharma?": one customer in the book is close to the name heard. */
+export function isThis(fullName: string, lang: Lang) {
+  return lang === 'hi' ? `क्या ये ${fullName} जी हैं?` : `Is this ${fullName}?`;
+}
+/** Said after the tailor confirms: the record is open, and what Naap remembers. */
+export function linkedLine(fullName: string, pastFit: boolean, lang: Lang) {
+  if (lang === 'hi') return `ठीक है, ${fullName} जी।` + (pastFit ? ' पिछला नाप मेरे पास है। "पिछला नाप लो" बोलें तो वही लगा दूँ।' : '');
+  return `Okay, ${fullName}.` + (pastFit ? ' I have the last measurements. Say "use the last fit" and I will fill them in.' : '');
+}
+const YES = new Set(['हाँ', 'हां', 'हा', 'जी', 'सही', 'वही', 'हैं', 'है', 'बिल्कुल', 'haan', 'han', 'ha', 'ji', 'yes', 'yeah', 'yep', 'sahi', 'wahi', 'hain', 'hai', 'correct', 'right', 'bilkul', 'she', 'he', 'is', 'it']);
+const NO = new Set(['नहीं', 'नही', 'ना', 'nahi', 'nahin', 'nhi', 'no', 'nope', 'na']);
+const NO_FILL = new Set(['जी', 'है', 'हैं', 'ये', 'वो', 'ji', 'hai', 'hain', 'ye', 'woh', 'koi', 'aur', 'कोई', 'और', 'नया', 'नई', 'naya', 'nayi', 'new', 'customer', 'ग्राहक', 'grahak', 'dusri', 'दूसरी', 'dusra', 'दूसरा']);
+/** A bare yes or no to "is this …?". Anything longer is ordinary talk and is not taken as an answer. */
+export function yesNo(text: string): 'yes' | 'no' | undefined {
+  const words = text.toLowerCase().replace(/[.,!?।]+/gu, ' ').split(/\s+/u).filter(Boolean);
+  if (!words.length || words.length > 5) return;
+  if (words.some(w => NO.has(w)) && words.every(w => NO.has(w) || NO_FILL.has(w))) return 'no';
+  if (words.every(w => YES.has(w)) && words.some(w => !['है', 'हैं', 'hai', 'hain', 'is', 'it', 'she', 'he'].includes(w))) return 'yes';
+}
+
+/** What Naap says after the front desk understood a fitting: what it understood, what it remembers, then ONE question. */
 export function deskReply(reading: DeskReading, lang: Lang, memory?: DeskMemory): string {
   const hi = lang === 'hi';
+  if (reading.say) return reading.say;            // the model's own question, only when she was unsure what to do
   const name = reading.name;
-  const garment = reading.garments[0];
-  let line = reading.say;
-  if (!line) {
-    if (name && garment) line = hi ? `${name} जी का ${garmentLabel(garment, 'hi')}। पहला नाप बताइए।` : `${name}'s ${garmentLabel(garment, 'en').toLowerCase()}. Tell me the first measurement.`;
-    else if (name) line = hi ? `ठीक है, ${name} जी का नाप। कौन सा कपड़ा बनाना है?` : `Okay, ${name}. Which garment are we making?`;
-    else if (garment) line = hi ? `${garmentLabel(garment, 'hi')} का नाप। किसका ऑर्डर है?` : `A ${garmentLabel(garment, 'en').toLowerCase()}. Whose order is it?`;
-    else line = hi ? 'ज़रूर। किसका नाप लेना है?' : 'Sure. Whose measurements are we taking?';
-  }
-  if (memory?.twoMatches) return line + (hi ? ' इस नाम के दो ग्राहक हैं, फ़ोन के आखिरी चार अंक बताइए।' : ' Two customers have this name; tell me the last four digits of the phone.');
-  if (memory?.pastFit) return line + (hi ? ' पिछला नाप भी मेरे पास है।' : ' I have the last measurements too.');
-  if (memory?.returning) return line + (hi ? ' ये पुराने ग्राहक हैं।' : ' A returning customer.');
-  return line;
+  const g = reading.garments[0];
+  const label = g ? garmentLabel(g, lang) : '';
+  const what = name && g ? (hi ? `${name} जी का ${label}।` : `${name}'s ${label.toLowerCase()}.`)
+    : name ? (hi ? `ठीक है, ${name} जी का नाप।` : `Okay, ${name}.`)
+    : g ? (hi ? `${label} का नाप।` : `A ${label.toLowerCase()}.`) : '';
+  const asking = Boolean(memory?.confirmName || memory?.twoMatches);
+  const remember = asking ? '' : memory?.pastFit ? (hi ? 'पिछला नाप भी मेरे पास है।' : 'I have the last measurements too.')
+    : memory?.returning ? (hi ? 'ये पुराने ग्राहक हैं।' : 'A returning customer.') : '';
+  const next = memory?.confirmName ? isThis(memory.confirmName, lang)
+    : memory?.twoMatches ? (hi ? 'इस नाम के दो ग्राहक हैं, फ़ोन के आखिरी चार अंक बताइए।' : 'Two customers have this name; tell me the last four digits of the phone.')
+    : !name && !g ? (hi ? 'ज़रूर। किसका नाप लेना है?' : 'Sure. Whose measurements are we taking?')
+    : !name ? (hi ? 'किसका ऑर्डर है?' : 'Whose order is it?')
+    : !g ? (hi ? 'कौन सा कपड़ा बनाना है?' : 'Which garment are we making?')
+    : (hi ? 'पहला नाप बताइए।' : 'Tell me the first measurement.');
+  return [what, remember, next].filter(Boolean).join(' ');
 }

@@ -1,0 +1,12 @@
+{
+ "/voice/hi-1.mp3": "नमस्ते! आज मैं आपकी क्या मदद कर सकती हूँ?",
+ "/voice/hi-2.mp3": "नमस्ते जी! बताइए, आज किसका नाप लेना है?",
+ "/voice/hi-3.mp3": "नमस्ते! किसका नाप लें, या बिल देखना है?",
+ "/voice/hi-4.mp3": "एक सेकंड, देखती हूँ।",
+ "/voice/hi-5.mp3": "माफ़ कीजिए, किसका नाप लेना है?",
+ "/voice/en-1.mp3": "Namaste! How can I help you today?",
+ "/voice/en-2.mp3": "Namaste! Whose measurements are we taking today?",
+ "/voice/en-3.mp3": "Namaste! A new fitting, or shall I check a bill?",
+ "/voice/en-4.mp3": "One moment, let me check.",
+ "/voice/en-5.mp3": "Sorry, whose measurements shall we take?"
+}

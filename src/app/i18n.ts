@@ -70,7 +70,7 @@ const S = {
   back: { hi: 'वापस', en: 'Back' },
   appTagline: { hi: 'बोलिए, नाप लिख जाएगा', en: 'Speak. Naap writes it down.' },
   speak: { hi: 'बोलिए', en: 'Speak' },
-  listening: { hi: 'सुन रहा हूँ…', en: 'Listening…' },
+  listening: { hi: 'सुन रही हूँ…', en: 'Listening…' },
   paused: { hi: 'रुका है', en: 'Paused' },
   tapToSpeak: { hi: 'टैप करके बोलिए', en: 'Tap and speak' },
   sayDone: { hi: 'नाप बोलते रहिए। पूरा होने पर “हो गया” बोलिए', en: 'Keep saying measurements. Say “done” when finished' },

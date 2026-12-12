@@ -1,6 +1,7 @@
 import { chosenPosition, garmentTarget } from '../lib/garmentTarget.ts';
 import { fittingRecordLines } from '../lib/fittingRecord.ts';
 import { fitClarification } from '../lib/fittingQuestions.ts';
+import { askQuestion, FALLBACK_QUESTION, namesPart, vagueFitting } from '../lib/question.ts';
 import { stitchingQuote, unbasedStitching } from '../lib/stitchingQuote.ts';
 import { resolveFittingCustomer, rememberedFits, savedFits, type SavedFit, reusableChoices, type DesignPreference } from '../lib/fittingMemory.ts';
 import { specialistJobs } from '../lib/fittingRouter.ts';
@@ -26,7 +27,7 @@ import { readingFromAudio, verifyFitting } from '../lib/fittingVerification.ts';
 import { fittingIntroduction, fittingPhrase, isNoise, namedField } from '../lib/dictation.ts';
 import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
 import { prepareSpeech, primeClips, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
-import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, recordedLines, rulesDesk, type DeskMemory } from '../lib/desk.ts';
+import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linkedLine, recordedLines, rulesDesk, yesNo, type DeskMemory } from '../lib/desk.ts';
 import { db, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
 import { issuePrompt, type CheckIssue } from '../lib/check.ts';
 import { billTotals, type Studio } from '../lib/billing.ts';
@@ -184,10 +185,15 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   const [awaitingField, setAwaitingField] = useState<FieldKey>();
   const speechEpoch = useRef(0);
   // Naap Call front desk: open from the greeting until the customer is known (or three sentences have passed).
-  const deskOpen = useRef(false);
+  const deskOpen = useRef(!demo && !initial);   // a typed first sentence is read by the front desk too
   const deskTurns = useRef(0);
   const deskEpoch = useRef(0);
   const runDesk = useRef<(text: string) => void>(() => {});
+  const identityAsked = useRef('');
+  // Question agent: a vague instruction gets one written question, asked when the tailor pauses.
+  const questionTurn = useRef(0);
+  const pendingQuestion = useRef<{ text: string; draft: Draft; at: number } | undefined>(undefined);
+  const askVague = useRef<(text: string, fallback?: string) => void>(() => {});   // the slip identity Naap already asked "is this …?" about
   const handleTextRef = useRef<(text: string, fromMic?: boolean) => void>(() => {});
   const playback = useRef({ active: false, echoUntil: 0 });
   const verifier = useRef<AbortController | null>(null);
@@ -214,7 +220,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const identity=draft.newCustomer && !draft.customerId ? {choose:false} : resolveFittingCustomer(await db.customers.toArray(),draft);
       if (!live) return;
       if(identity.choose && identity.candidates?.length) {
-        pendingIdentity.current={scope:identityKey(draft),customers:identity.candidates,asked:false};
+        pendingIdentity.current={scope:identityKey(draft),customers:identity.candidates,asked:identityAsked.current===identityKey(draft)};
         setPossible(identity.candidates);
       }
       const c=identity.customer;
@@ -341,7 +347,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if (deskOpen.current && !uncertain && phaseRef.current==='listening' && !worksheetListener.current && !isNoise(text)) runDesk.current(text);
     const clarification=fitClarification(text,c.lang);
     if (clarification && phaseRef.current==='listening') {
-      c.dismissProposal();sync();setFitPrompt(fitClarification(text,lang)??clarification);void say(clarification);return;
+      c.dismissProposal();sync();askVague.current(text,clarification);return;
     }
     const identity=pendingIdentity.current;
     if (!uncertain && identity?.scope===identityKey(original) && phaseRef.current==='listening') {
@@ -353,6 +359,15 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         return;
       }
       if (/^(?:new customer|नया ग्राहक|नई ग्राहक)[.!। ]*$/iu.test(text.trim())) {chooseContact();return;}
+      // One close match ("Priya" heard, "Priya Sharma" in the book): Naap asked "is this Priya Sharma?". Yes links her record.
+      const only=identity.customers.length===1 ? identity.customers[0] : undefined;
+      const answer=only ? yesNo(text) : undefined;
+      if (only && answer==='yes') {
+        chooseContact(only);
+        void db.orders.where('customerId').equals(only.id!).count().then(past=>{ if (live.current) { const line=linkedLine(only.name,past>0,voiceLang); setFitPrompt(screenSpeech(line,lang)); void say(line); } });
+        return;
+      }
+      if (only && answer==='no') { chooseContact(); void say(voiceLang==='hi'?'ठीक है, नया ग्राहक।':'Okay, a new customer.'); return; }
     }
     if (phaseRef.current==='listening' && !panelRef.current && !openingSheet.current) {
       const open=/^(?:open (?:the )?(?:bill|worksheet|design and billing)|(?:बिल|डिज़ाइन) खोलो)[.!। ]*$/iu.test(text.trim());
@@ -466,6 +481,9 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         });
       }
     }
+    // "neeche se thoda sa kam kar do": a change with no exact value. The rules cannot write it, so ask (never guess).
+    if (phaseRef.current==='listening' && !uncertain && !deskOpen.current && !step.proposal && !step.action && !step.changed.length && !step.say
+        && step.heardValue===undefined && !step.awaitingField && !isNoise(text) && vagueFitting(text)) askVague.current(text);
     if (step.proposal) {
       if (phaseRef.current === 'review') { phaseRef.current = 'listening'; setPhase('listening'); }
       const d = draftRef.current, it = d.items[d.active];
@@ -509,6 +527,20 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   }, [fitMenu,doSave, onLookup, review, say, sync, engineStatus, providers.groq, lang, voiceLang, chooseContact, setDraft, spokenGroups]);
 
   handleTextRef.current = handleText;
+  askVague.current = (text: string, fallback?: string) => {
+    const d = draftRef.current, it = d.items[d.active];
+    const turn = ++questionTurn.current;
+    void (async () => {
+      const asked = providers.groq ? await askQuestion(text, it?.garment, it?.measurements ?? {}, voiceLang, AbortSignal.timeout(2600)) : undefined;
+      if (!live.current || turn !== questionTurn.current || draftRef.current !== d || phaseRef.current !== 'listening') return;
+      if (asked === 'silent' && !fallback) return;      // the agent judged it talk between people
+      const line = asked && asked !== 'silent' ? asked.text : fallback ?? (namesPart(text) ? FALLBACK_QUESTION[voiceLang] : undefined);
+      if (!line) return;
+      const mic = session.current;
+      if (mic?.isActive && !mic.quiet) { pendingQuestion.current = { text: line, draft: d, at: performance.now() }; return; }
+      setFitPrompt(screenSpeech(line, lang)); void say(line);
+    })();
+  };
   // Naap Call front desk. The model reads WHO and WHAT from the opening sentence (only that sentence leaves the phone),
   // src/lib/desk.ts checks it against the words heard, the customer is looked up on the phone, and Naap says what it did.
   runDesk.current = (text: string) => {
@@ -547,12 +579,14 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       if (who) {
         const identity = resolveFittingCustomer(await db.customers.toArray(), { ...draftRef.current, customerName: who });
         const past = identity.customer?.id ? await db.orders.where('customerId').equals(identity.customer.id).count() : 0;
-        memory = { returning: Boolean(identity.customer?.id), pastFit: past > 0, twoMatches: Boolean(identity.choose && identity.candidates?.length) };
+        const close = identity.choose && identity.candidates?.length === 1 ? identity.candidates[0] : undefined;
+        memory = { returning: Boolean(identity.customer?.id), pastFit: past > 0, twoMatches: Boolean(identity.choose && (identity.candidates?.length ?? 0) > 1), confirmName: close?.name };
+        // The desk asks "is this …?" or for the phone digits itself; the identity check that follows does not ask again.
+        if (close || memory.twoMatches) { identityAsked.current = identityKey(draftRef.current); if (pendingIdentity.current?.scope === identityAsked.current) pendingIdentity.current.asked = true; }
       }
       if (!live.current || turn !== deskEpoch.current || draftRef.current.sessionUid !== slip) return;
       const garments = draftRef.current.items.map(it => it.garment).filter((g): g is string => Boolean(g));
-      // "Two customers have this name" is asked by the identity check that follows; the desk does not ask it twice.
-      const line = deskReply({ ...reading, name: who, garments }, voiceLang, memory?.twoMatches ? undefined : memory);
+      const line = deskReply({ ...reading, name: who, garments }, voiceLang, memory);
       setFitPrompt(screenSpeech(line, lang));
       void say(line);
     })();
@@ -572,7 +606,12 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const identity=pendingIdentity.current;
       if(identity && !identity.asked && identity.scope===identityKey(draftRef.current)) {
         identity.asked=true;
-        void say(voiceLang==='hi'?'कौन सा ग्राहक है? फ़ोन के आखिरी चार अंक या नया ग्राहक बोलें।':'Which customer is this? Say the last four phone digits, or say new customer.');return;
+        void say(identity.customers.length===1 ? isThis(identity.customers[0].name,voiceLang) : voiceLang==='hi'?'कौन सा ग्राहक है? फ़ोन के आखिरी चार अंक या नया ग्राहक बोलें।':'Which customer is this? Say the last four phone digits, or say new customer.');return;
+      }
+      const waiting = pendingQuestion.current;
+      if (waiting) {
+        pendingQuestion.current = undefined;
+        if (performance.now() - waiting.at < 9000 && draftRef.current === waiting.draft) { setFitPrompt(screenSpeech(waiting.text, lang)); void say(waiting.text); return; }
       }
       const line = conv.current.prompt(draftRef.current);
       if (!line) return;
@@ -581,7 +620,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       void say(line);
     }, 100);
     return () => window.clearInterval(timer);
-  }, [phase, listening, say, sync]);
+  }, [phase, listening, say, sync, lang]);
 
   const toggleMic = async () => {
     if (settling) return;
@@ -797,7 +836,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
           <IconButton icon="replay" label={t('readBack', lang)} tone="tape" onClick={() => void say(reviewSpeech(draft, voiceLang))} />
         </div>
         <div className="flex items-center gap-3 px-5 pt-2">
-          <div><b className="block text-lg font-bold leading-tight">{speaking ? (lang === 'hi' ? 'सुना रहा हूँ' : 'Reading back') : (lang === 'hi' ? 'आपकी पर्ची' : 'Your slip')}</b>
+          <div><b className="block text-lg font-bold leading-tight">{speaking ? (lang === 'hi' ? 'सुना रही हूँ' : 'Reading back') : (lang === 'hi' ? 'आपकी पर्ची' : 'Your slip')}</b>
             {lang === 'hi' && <span className="en block text-en-sub text-ink-2">{speaking ? 'Reading back' : 'Order slip'}</span>}</div>
           <div className="flex-1"><TapeWave active={speaking} ghost /></div>
         </div>
@@ -892,7 +931,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       <div className="flex items-center gap-2.5 px-5 pt-0.5">
         <span className={`h-2.5 w-2.5 rounded-full ${listening ? 'bg-red shadow-[0_0_0_3px_rgb(200_35_26/.35)]' : 'bg-ink-soft'}`} />
         <b className="text-xl font-bold leading-snug text-tape">
-          {ls === 'starting' ? (lang === 'hi' ? 'माइक तैयार हो रहा है…' : 'Preparing microphone…') : settling ? (lang === 'hi' ? 'आखिरी नाप लिख रहे हैं…' : 'Finishing the last phrase…') : ls === 'processing' ? (lang === 'hi' ? 'सुन रहे हैं · नाप लिखा जा रहा है' : 'Listening · transcribing') : ls === 'denied' ? t('micDenied', lang) : ls === 'error' ? (lang === 'hi' ? 'आखिरी बात लिख नहीं पाए। फिर बोलें या नीचे लिखें।' : 'The last phrase could not be transcribed. Repeat it or type it below.') : ls === 'unsupported' ? t('noSpeech', lang) : speaking ? (lang === 'hi' ? 'बोल रहा हूँ' : 'Speaking') : listening ? t('listening', lang) : t('tapToSpeak', lang)}
+          {ls === 'starting' ? (lang === 'hi' ? 'माइक तैयार हो रहा है…' : 'Preparing microphone…') : settling ? (lang === 'hi' ? 'आखिरी नाप लिख रहे हैं…' : 'Finishing the last phrase…') : ls === 'processing' ? (lang === 'hi' ? 'सुन रहे हैं · नाप लिखा जा रहा है' : 'Listening · transcribing') : ls === 'denied' ? t('micDenied', lang) : ls === 'error' ? (lang === 'hi' ? 'आखिरी बात लिख नहीं पाए। फिर बोलें या नीचे लिखें।' : 'The last phrase could not be transcribed. Repeat it or type it below.') : ls === 'unsupported' ? t('noSpeech', lang) : speaking ? (lang === 'hi' ? 'बोल रही हूँ' : 'Speaking') : listening ? t('listening', lang) : t('tapToSpeak', lang)}
         </b>
         {listening && !speaking && lang === 'hi' && <span className="en text-en-sub text-ink-soft">Listening</span>}
         <span className="num ml-auto text-base font-semibold text-ink-soft">{fmtTimer(secs)}</span>

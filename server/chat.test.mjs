@@ -152,3 +152,24 @@ it('front desk: sends only the sentence to Qwen first, falls back to gpt-oss-20b
     assert.equal((await call({ task: 'desk', q: 'Meera ji ka naap', lang: 'hi' })).code, 503);
   } finally { globalThis.fetch = realFetch; if (oldKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = oldKey; resetRateLimits(); }
 });
+
+it('question agent: sends the sentence, garment, field names and slip numbers only; validates what comes back', async () => {
+  resetRateLimits();
+  const realFetch = globalThis.fetch, oldKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'fixture';
+  const sent = [];
+  try {
+    globalThis.fetch = async (url, o) => { const b = JSON.parse(o.body); sent.push(b);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ question: 'लंबाई अभी 40 इंच है, कितनी रखनी है?', field: 'length' }) } }] }); };
+    const body = { task: 'question', q: 'neeche se thoda sa kam kar do', lang: 'hi', garment: 'kurti', fields: { length: 'लंबाई', chest: 'छाती' }, current: { length: 40, secret: 5, chest: 'x' }, customerName: 'never sent' };
+    const ok = await call(body);
+    assert.equal(ok.code, 200);
+    assert.deepEqual(ok.payload.question, { question: 'लंबाई अभी 40 इंच है, कितनी रखनी है?', field: 'length', model: 'qwen/qwen3.8-27b' });
+    const user = JSON.parse(sent[0].messages[1].content);
+    assert.deepEqual(user, { heard: 'neeche se thoda sa kam kar do', garment: 'kurti', fields: { length: 'लंबाई', chest: 'छाती' }, current: { length: 40 } });
+    assert.ok(!JSON.stringify(sent).includes('never sent'));
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{"question":null,"field":"hacked"}' } }] });
+    assert.deepEqual((await call(body)).payload.question, { question: null, field: null, model: 'qwen/qwen3.8-27b' });
+    assert.equal((await call({ ...body, fields: 'nope' })).code, 400);
+  } finally { globalThis.fetch = realFetch; if (oldKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = oldKey; resetRateLimits(); }
+});

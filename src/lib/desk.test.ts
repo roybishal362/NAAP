@@ -67,6 +67,7 @@ it('without the model, Naap\'s own rules still route the first sentence', () => 
 it('replies: confirmation, memory, and the next question', () => {
   const r = { intent: 'fitting' as const, name: 'Meera', garments: [], say: '', source: 'rules' as const };
   assert.equal(deskReply(r, 'hi'), 'ठीक है, Meera जी का नाप। कौन सा कपड़ा बनाना है?');
+  assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, pastFit: true, twoMatches: false }), 'Meera जी का ब्लाउज़। पिछला नाप भी मेरे पास है। पहला नाप बताइए।');
   assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'en'), "Meera's blouse. Tell me the first measurement.");
   assert.match(deskReply(r, 'hi', { returning: true, pastFit: true, twoMatches: false }), /पिछला नाप भी मेरे पास है/);
   assert.match(deskReply(r, 'en', { returning: true, pastFit: false, twoMatches: true }), /last four digits/);
@@ -74,4 +75,26 @@ it('replies: confirmation, memory, and the next question', () => {
   const a = deskGreeting('hi'), b = deskGreeting('hi');
   assert.notEqual(a, b, 'the greeting varies');
   assert.ok(recordedLines('hi').includes(a));
+});
+
+it('every fixed line has its recorded clip (run eval/make_voice_clips.mjs after changing a line)', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { clipUrl } = await import('./desk.ts');
+  const manifest = JSON.parse(readFileSync(new URL('../../public/voice/lines.json', import.meta.url), 'utf8')) as Record<string, string>;
+  for (const lang of ['hi', 'en'] as const) recordedLines(lang).forEach((line, i) => {
+    assert.equal(manifest[clipUrl(lang, i)], line, 'recording matches the line');
+    assert.ok(existsSync(new URL('../../public' + clipUrl(lang, i), import.meta.url)));
+  });
+});
+
+it('"is this Priya Sharma?": only a bare yes or no counts as the answer', async () => {
+  const { yesNo, isThis, linkedLine } = await import('./desk.ts');
+  for (const y of ['हाँ', 'हाँ जी', 'जी हाँ, वही हैं', 'haan ji', 'yes', 'sahi hai', 'yes she is']) assert.equal(yesNo(y), 'yes', y);
+  for (const n of ['नहीं', 'नहीं, नया ग्राहक है', 'nahi ji, koi aur', 'no, new customer']) assert.equal(yesNo(n), 'no', n);
+  for (const x of ['है', 'chest 36', 'haan chest chhattis likh do aur kamar', 'Priya ji ka blouse']) assert.equal(yesNo(x), undefined, x);
+  assert.equal(isThis('प्रिया शर्मा', 'hi'), 'क्या ये प्रिया शर्मा जी हैं?');
+  assert.match(linkedLine('Priya Sharma', true, 'en'), /use the last fit/);
+  assert.equal(linkedLine('Priya Sharma', false, 'hi'), 'ठीक है, Priya Sharma जी।');
+  const r = { intent: 'fitting' as const, name: 'प्रिया', garments: ['blouse'], say: '', source: 'ai' as const };
+  assert.equal(deskReply(r, 'hi', { returning: false, pastFit: false, twoMatches: false, confirmName: 'प्रिया शर्मा' }), 'प्रिया जी का ब्लाउज़। क्या ये प्रिया शर्मा जी हैं?');
 });

@@ -1,0 +1,18 @@
+# Never uploaded by `vercel deploy` (CLI previews). The private test recordings in eval/real/ must never leave this PC.
+eval/
+design/
+docs/
+backups/
+dist/
+node_modules/
+public/landing/
+.voice-cache/
+.voice-model/
+.env
+.env.*
+.claude/
+CLAUDE.md
+*.mp4
+*.m4a
+*.wav
+**/__pycache__/

@@ -46,3 +46,6 @@ CLAUDE.md
 
 # Early research notes and old mockups (kept locally)
 design/
+
+.vercel
+.env*

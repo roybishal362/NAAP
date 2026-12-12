@@ -14,8 +14,9 @@ VOICES = {
     "en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "bn-IN-TanishaaNeural", "bn-IN-BashkarNeural",
     "en-IN-NeerjaNeural", "en-IN-PrabhatNeural",
 }
-# One speaker for Hindi and English (a multilingual voice): Naap sounds like the same person in both.
-ONE_VOICE = "en-US-EmmaMultilingualNeural"
+# One speaker for Hindi and English: Swara (chosen by the shop owner, 12 Dec 2026), a native Hindi neural voice that
+# also reads English with an Indian accent, so Naap sounds like the same woman in both languages.
+ONE_VOICE = "hi-IN-SwaraNeural"
 DEFAULT = {"hi": ONE_VOICE, "en": ONE_VOICE, "bn": "bn-IN-TanishaaNeural"}
 RATES = {"-10%", "+0%", "+5%", "+10%", "+15%"}
 PER_MINUTE = 40  # a fitting speaks a short sentence every few seconds at most

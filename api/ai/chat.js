@@ -6,6 +6,7 @@ import { allowedOrigin, overBudget, rateLimited } from '../voice/_guard.js';
 
 import { reviewWork } from './_workReview.js';
 import { readDesk } from './_desk.js';
+import { questionInput, writeQuestion } from './_question.js';
 
 const MAX_CHARS = 300;
 const PER_MINUTE = 24;          // a fitting's agents (front desk, reviewers, questions) plus a few Ask questions
@@ -67,6 +68,14 @@ export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim(
     const reading = await readDesk(q, body.lang === 'en' ? 'en' : 'hi', key);
     if (!reading) { res.setHeader('Retry-After', '5'); return res.status(503).json({ error: 'busy' }); }
     return res.status(200).json({ desk: reading });
+  }
+  // The question agent: one short question for a vague fitting instruction (see _question.js). Its own budget too.
+  if (body.task === 'question') {
+    const input = questionInput(body, q);
+    if (!input) return res.status(400).json({ error: 'Bad request' });
+    const written = await writeQuestion(input, key);
+    if (!written) { res.setHeader('Retry-After', '5'); return res.status(503).json({ error: 'busy' }); }
+    return res.status(200).json({ question: written });
   }
   if (overBudget('chat', GLOBAL_PER_MINUTE)) { res.setHeader('Retry-After', '10'); return res.status(429).json({ error: 'busy' }); }
   const fitting = body.task === 'verify-fitting';
