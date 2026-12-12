@@ -13,6 +13,8 @@ export interface Design extends Pick<Charges,'price'> {
   description: string;
   kind: 'portfolio' | 'offering';
   photo?: string;
+  /** A built-in design's picture (a static file under /catalogue/designs), never stored with the shop's data. */
+  image?: string;
   referencePhotoId?: string;
   materials: Material[];
   updatedAt: number;

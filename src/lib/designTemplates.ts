@@ -149,5 +149,18 @@ export function catalogueTemplates(lang: Lang): Design[] {
   return templates.map(template => ({
     code: template.code, garment: template.garment, title: template.name[i], description: template.brief[i],
     requirements: { ...template.requirements }, kind: 'offering', materials: [], updatedAt: 0,
+    image: designImage(template.code),
   }));
+}
+
+/** Every template has a front-and-back picture (AI-made, eval/make_catalogue_images.py): `<CODE>.webp` for the page,
+ *  `<CODE>-sm.webp` for cards. Static files, never copied into the shop's book. */
+export function designImage(code: string): string | undefined {
+  return templates.some(t => t.code === code) ? `/catalogue/designs/${code}.webp` : undefined;
+}
+export const smallImage = (image: string) => image.replace(/\.webp$/u, '-sm.webp');
+
+/** The picture for an order's garment. Its catalogue design is saved as "CODE · title" (applyDesignToItem). */
+export function imageForTitle(title?: string): string | undefined {
+  return title ? designImage(title.split(' · ')[0]) : undefined;
 }

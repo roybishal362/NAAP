@@ -328,4 +328,32 @@ html[lang="hi"] :is(.welcome-body h1,.page-heading h1,.panel-title h2,.saved-wra
 @media (min-width: 850px) { .workspace .design-spread:has(.catalogue-photo) { grid-template-columns: 1fr 1fr; } }
 
 .template-review .shop-design-preview { height: 160px; width: 100%; object-fit: contain; }
+
+/* Built-in designs: one AI-made picture each (front and back on a dress form), labelled as AI-made wherever shown. */
+.design-card-photo { position: relative; display: block; }
+.design-card-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4/3; object-fit: cover; background: #efeae0; }
+.design-card-photo i { position: absolute; inset-block-start: 10px; inset-inline-start: 10px; padding: 3px 8px; border-radius: 999px;
+  font: 600 11px/1.2 var(--font, system-ui); font-style: normal; letter-spacing: .02em; color: #f4ecd9; background: rgba(35,36,39,.72); }
+.design-image { margin: 0; min-width: 0; background: #efeae0; align-self: start; }
+.design-image img { display: block; width: 100%; height: auto; max-height: 65dvh; object-fit: contain; }
+.design-image figcaption { padding: 6px 12px; color: var(--muted); font-size: 12px; background: var(--sheet, #fffdf8); }
+.template-review .design-image img { max-height: 220px; }
+.garment-reference .design-image { margin-bottom: 8px; }
+/* The browser's own file box reads "Choose File · No file chosen" in English: show the label as the button instead. */
+.garment-reference > label:has(> input[type=file]) { display: inline-flex; width: auto; align-items: center; min-height: 44px; padding: 8px 16px;
+  border: 1px solid rgba(166,129,73,.55); border-radius: 10px; background: rgba(255,253,248,.9); font-weight: 600; cursor: pointer; }
+.garment-reference > label > input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
+.garment-reference > label:has(> input[type=file]:focus-visible) { outline: 2px solid #a68149; outline-offset: 2px; }
+.garment-reference > label:has(> input[type=file]:disabled) { opacity: .6; cursor: progress; }
+/* A card is a button: keep its picture at the top and its price line at the bottom, whatever the row height. */
+.design-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+.design-card > .design-placeholder { position: relative; min-height: 0; overflow: hidden; }
+.design-card > .design-placeholder > .gf-sketch { position: absolute; inset: 8% 0; margin: auto; height: 84%; width: auto; max-width: 80%; }
+.design-card .design-caption { flex: 1; display: flex; flex-direction: column; }
+.design-card .design-caption > div { margin-top: auto; }
+/* Design page: picture and details side by side once there is room, so "use this design" stays on screen. */
+@media (min-width: 850px) {
+  .catalogue-detail .design-spread:has(> .design-image, > .design-portrait, > .catalogue-photo) { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+  .catalogue-detail .design-image img { max-height: calc(100dvh - 260px); }
+}
 .quote-choice { display: flex; align-items:center; gap:8px; min-height:44px; }

@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../lib/db.ts';
 import { billTotals, money } from '../lib/billing.ts';
 import { CataloguePhoto } from './CataloguePhoto.tsx';
-import { catalogueTemplates } from '../lib/designTemplates.ts';
+import { catalogueTemplates, smallImage } from '../lib/designTemplates.ts';
+import { DesignImage } from './DesignImage.tsx';
 import { designCode, type Design } from '../lib/catalogue.ts';
 import { garmentLabel, type Lang } from '../lib/format.ts';
 import { GARMENTS } from '../lib/vocab.ts';
@@ -86,14 +87,16 @@ export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: 
   const [selected,setSelected] = useState<string>();
   const [search, setSearch] = useState('');
   if (!saved) return <div aria-busy="true">…</div>;
-  const designs = [...saved, ...catalogueTemplates(lang)];
+  const order = (g: string) => GARMENTS.findIndex(x => x.key === g);
+  const designs = [...saved, ...catalogueTemplates(lang).sort((a, b) => order(a.garment) - order(b.garment))];
   const code = (d: Design) => designCode(d)!;
   const design = designs.find(d => code(d) === selected);
   const reference = lang === 'hi' ? 'डिज़ाइन संदर्भ' : 'Design reference';
   if (design) return <div className="catalogue-detail">
     <button type="button" className="back-link" onClick={() => setSelected(undefined)}><Icon name="back" size={16}/>{t('allDesigns',lang)}</button>
     <article className="panel design-spread">
-      {design.code ? <CataloguePhoto garment={design.garment} lang={lang} /> : design.photo ? <img className="design-portrait" src={design.photo} alt={design.title} />
+      {design.image ? <DesignImage src={design.image} alt={design.title} lang={lang} className="design-portrait-figure" />
+        : design.code ? <CataloguePhoto garment={design.garment} lang={lang} /> : design.photo ? <img className="design-portrait" src={design.photo} alt={design.title} />
         : figure(design.garment) && <div className="design-portrait design-placeholder"><GarmentSketch garment={design.garment} /></div>}
       <div className="design-spec"><small>{code(design)} · {design.code ? reference : t(design.kind,lang)} · {garmentLabel(design.garment,lang)}</small><h2>{design.title}</h2>
         {design.description && <p>{design.description}</p>}<BillBreakdown value={design} lang={lang} quote />
@@ -110,13 +113,15 @@ export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: 
     {designs.length > 0 && <div className="catalogue-filters">{(['all','portfolio','offering'] as const).map((key) =>
       <button key={key} type="button" aria-pressed={key === kind} onClick={() => setKind(key)}>{t(key === 'all' ? 'allDesigns' : key,lang)}</button>)}</div>}
     {visible.length === 0 && <p className="panel quiet">{t(designs.length || customerView ? 'noMatchingDesigns' : 'emptyCatalogue',lang)}</p>}
-    <div className="catalogue-grid">{visible.filter(d=>!d.code).map((d) => <button type="button" key={code(d)} className="design-card panel" onClick={() => setSelected(code(d))}>
-      {d.photo ? <img loading="lazy" src={d.photo} alt="" /> : <div className="design-placeholder">{figure(d.garment) ? <GarmentSketch garment={d.garment} /> : <Icon name="hanger" size={54}/>}</div>}
+    <div className="catalogue-grid">{visible.filter(d => !d.code || d.image).map((d) => <button type="button" key={code(d)} className="design-card panel" onClick={() => setSelected(code(d))}>
+      {d.photo ? <img loading="lazy" src={d.photo} alt="" /> : d.image ? <span className="design-card-photo">
+        <img loading="lazy" decoding="async" width="600" height="450" src={smallImage(d.image)} alt="" /><i>{lang === 'hi' ? 'AI चित्र' : 'AI image'}</i></span>
+        : <div className="design-placeholder">{figure(d.garment) ? <GarmentSketch garment={d.garment} /> : <Icon name="hanger" size={54}/>}</div>}
       <div className="design-caption"><small>{code(d)} · {garmentLabel(d.garment,lang)}</small><h2>{d.title}</h2>
         <div><strong>{billTotals(d).total === undefined ? (d.code ? reference : '—') : money(billTotals(d).total!)}</strong><Icon name="arrow" size={16}/></div></div>
     </button>)}</div>
     <div className="catalogue-garments">{GARMENTS.map(g => {
-      const styles = visible.filter(d => d.code && d.garment === g.key);
+      const styles = visible.filter(d => d.code && !d.image && d.garment === g.key);
       if (!styles.length) return null;
       return <section key={g.key} className="catalogue-group panel">
         <CataloguePhoto garment={g.key} lang={lang} />

@@ -5,6 +5,8 @@ import { readPhoto, storePhoto } from '../lib/photos.ts';
 import type { Item } from '../lib/parse.ts';
 import { garmentLabel, type Lang } from '../lib/format.ts';
 import type { UpdateItem } from './GarmentNotes.tsx';
+import { imageForTitle, smallImage } from '../lib/designTemplates.ts';
+import { DesignImage } from './DesignImage.tsx';
 
 export function GarmentReference({ item, lang, update }: { item: Item; lang: Lang; update: UpdateItem }) {
   const hi = lang === 'hi';
@@ -14,8 +16,11 @@ export function GarmentReference({ item, lang, update }: { item: Item; lang: Lan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [detail, setDetail] = useState(item.referenceDetail ?? '');
+  /** Until the shop adds its own photo, the chosen catalogue design shows what is being made. */
+  const designPicture = imageForTitle(item.catalogueTitle);
   return <section className="garment-reference">
     {photo && <img src={photo.data} loading="lazy" alt={item.referenceDetail || garmentLabel(item.garment, lang)} />}
+    {!item.referencePhotoId && designPicture && <DesignImage src={smallImage(designPicture)} alt={item.catalogueTitle!} lang={lang} />}
     <label>{photo ? (hi ? 'फ़ोटो बदलें' : 'Replace photo') : (hi ? 'इस कपड़े की फ़ोटो जोड़ें' : 'Add this garment’s photo')}
       <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={busy} onChange={async e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;

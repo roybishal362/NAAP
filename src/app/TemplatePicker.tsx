@@ -4,7 +4,8 @@ import { db } from '../lib/db.ts';
 import { designCode, type Design } from '../lib/catalogue.ts';
 import { billTotals, money } from '../lib/billing.ts';
 import { designWithPhoto } from '../lib/photos.ts';
-import { catalogueTemplates } from '../lib/designTemplates.ts';
+import { catalogueTemplates, smallImage } from '../lib/designTemplates.ts';
+import { DesignImage } from './DesignImage.tsx';
 import { garmentLabel, type Lang } from '../lib/format.ts';
 import { CataloguePhoto } from './CataloguePhoto.tsx';
 
@@ -30,7 +31,8 @@ export function TemplatePicker({ lang, garment, currentTitle, onChoose, onBusyCh
       </select>
     </label>
     {picked && <div className="template-review">
-      {picked.code ? <CataloguePhoto garment={picked.garment} lang={lang}/> : picked.photo && <img className="shop-design-preview" src={picked.photo} alt={picked.title}/>}
+      {picked.image ? <DesignImage src={smallImage(picked.image)} alt={picked.title} lang={lang} />
+        : picked.code ? <CataloguePhoto garment={picked.garment} lang={lang}/> : picked.photo && <img className="shop-design-preview" src={picked.photo} alt={picked.title}/>}
       <p>{picked.description}</p>
       {canAddQuote && <label className="quote-choice"><input type="checkbox" checked={quote} onChange={e=>setQuote(e.target.checked)} />
         {hi ? 'मौजूदा बिल में जोड़ें' : 'Add this quote to the current bill'} · {money(total!)}</label>}
