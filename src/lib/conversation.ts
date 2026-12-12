@@ -161,7 +161,9 @@ export class Conversation {
   private proposalQuestion(d: Draft) {
     const p = this.proposal!;
     if(p.result.name) return this.lang==='hi' ? 'क्या यह फिटिंग '+p.result.name+' जी के लिए है?' : 'Is this fitting for '+p.result.name+'?';
-    const values = p.result.items.flatMap(it => Object.entries(it.measurements).map(([k,v]) => fieldLabel(k as FieldKey,this.lang)+' '+spokenNum(v!,this.lang)));
+    const all = p.result.items.flatMap(it => Object.entries(it.measurements).map(([k,v]) => fieldLabel(k as FieldKey,this.lang)+' '+spokenNum(v!,this.lang)));
+    // A whole saved fit is nine numbers; read three aloud and point at the card for the rest.
+    const values = all.length > 4 ? [...all.slice(0,3), this.lang === 'hi' ? 'और '+(all.length-3)+' नाप' : 'and '+(all.length-3)+' more'] : all;
     return garmentLabel(d.items[p.item]?.garment,this.lang)+' · '+(values.join(', ') || p.text)+(this.lang === 'hi' ? '। यही लगाएँ?' : '. Apply that?');
   }
 

@@ -2,7 +2,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDesk, deskGreeting, deskReply, femaleVoice, groundedName, heardGarments, recordedLines, rulesDesk, safeLine } from './desk.ts';
-import type { Order } from './db.ts';
+import type { Customer, Order } from './db.ts';
 
 it('a name only counts when it was heard, in any script, without titles', () => {
   assert.equal(groundedName('Farhan', 'Farhan ke liye shirt, collar pandrah'), 'Farhan');
@@ -67,10 +67,11 @@ it('without the model, Naap\'s own rules still route the first sentence', () => 
 it('replies: confirmation, memory, and the next question', () => {
   const r = { intent: 'fitting' as const, name: 'Meera', garments: [], say: '', source: 'rules' as const };
   assert.equal(deskReply(r, 'hi'), 'ठीक है, Meera जी का नाप। कौन सा कपड़ा बनाना है?');
-  assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, pastFit: true, twoMatches: false }), 'Meera जी का ब्लाउज़। पिछला नाप भी मेरे पास है। पहला नाप बताइए।');
+  // Her last blouse fit is on screen as a suggestion: Naap says so and stops; the pause then asks "ब्लाउज़ · … यही लगाएँ?".
+  assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, offered: true, twoMatches: false }), 'Meera जी का ब्लाउज़। पिछली बार का नाप मिल गया।');
+  assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, twoMatches: false }), 'Meera जी का ब्लाउज़। ये पुराने ग्राहक हैं। पहला नाप बताइए।');
   assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'en'), "Meera's blouse. Tell me the first measurement.");
-  assert.match(deskReply(r, 'hi', { returning: true, pastFit: true, twoMatches: false }), /पिछला नाप भी मेरे पास है/);
-  assert.match(deskReply(r, 'en', { returning: true, pastFit: false, twoMatches: true }), /last four digits/);
+  assert.match(deskReply(r, 'en', { returning: true, twoMatches: true }), /last four digits/);
   assert.equal(deskReply({ ...r, say: 'मीरा जी, कौन सा कपड़ा बनाना है?' }, 'hi'), 'मीरा जी, कौन सा कपड़ा बनाना है?');
   const a = deskGreeting('hi'), b = deskGreeting('hi');
   assert.notEqual(a, b, 'the greeting varies');
@@ -93,8 +94,31 @@ it('"is this Priya Sharma?": only a bare yes or no counts as the answer', async 
   for (const n of ['नहीं', 'नहीं, नया ग्राहक है', 'nahi ji, koi aur', 'no, new customer']) assert.equal(yesNo(n), 'no', n);
   for (const x of ['है', 'chest 36', 'haan chest chhattis likh do aur kamar', 'Priya ji ka blouse']) assert.equal(yesNo(x), undefined, x);
   assert.equal(isThis('प्रिया शर्मा', 'hi'), 'क्या ये प्रिया शर्मा जी हैं?');
-  assert.match(linkedLine('Priya Sharma', true, 'en'), /use the last fit/);
-  assert.equal(linkedLine('Priya Sharma', false, 'hi'), 'ठीक है, Priya Sharma जी।');
+  assert.equal(linkedLine('Priya Sharma', 'en', 'offered'), 'Okay, Priya Sharma. I found the last fit.');
+  assert.equal(linkedLine('प्रिया शर्मा', 'hi', 'measure'), 'ठीक है, प्रिया शर्मा जी। पहला नाप बताइए।');
+  assert.equal(linkedLine('प्रिया शर्मा', 'hi', 'garment'), 'ठीक है, प्रिया शर्मा जी। कौन सा कपड़ा बनाना है?');
   const r = { intent: 'fitting' as const, name: 'प्रिया', garments: ['blouse'], say: '', source: 'ai' as const };
-  assert.equal(deskReply(r, 'hi', { returning: false, pastFit: false, twoMatches: false, confirmName: 'प्रिया शर्मा' }), 'प्रिया जी का ब्लाउज़। क्या ये प्रिया शर्मा जी हैं?');
+  assert.equal(deskReply(r, 'hi', { returning: false, twoMatches: false, confirmName: 'प्रिया शर्मा' }), 'प्रिया जी का ब्लाउज़। क्या ये प्रिया शर्मा जी हैं?');
+  // Even with a fit to offer, the "is this …?" question comes first.
+  assert.equal(deskReply(r, 'hi', { returning: false, offered: true, twoMatches: false, confirmName: 'प्रिया शर्मा' }), 'प्रिया जी का ब्लाउज़। क्या ये प्रिया शर्मा जी हैं?');
+});
+
+it('memory: a nickname finds the record to confirm; repeated fits count once; the newest fit is offered', async () => {
+  const { resolveFittingCustomer, distinctFits, lastFit, savedFits } = await import('./fittingMemory.ts');
+  const { nameKey } = await import('./translit.ts');
+  const people = [
+    { id: 1, name: 'बबीता देवी', key: nameKey('बबीता देवी'), homeName: 'गुड्डी की मम्मी', createdAt: 1 },
+    { id: 2, name: 'Guddi Verma', key: nameKey('Guddi Verma'), createdAt: 1 },
+  ] as unknown as Customer[];
+  const byNick = resolveFittingCustomer(people, { customerName: 'गुड्डी की मम्मी' });
+  assert.deepEqual(byNick.candidates?.map(c => c.id), [1], 'asked as "is this Babita Devi?", not linked silently');
+  assert.equal(byNick.customer, undefined);
+  assert.deepEqual(resolveFittingCustomer(people, { customerName: 'Guddi ki mummy' }).candidates?.map(c => c.id), [1], 'any script');
+  assert.deepEqual(resolveFittingCustomer(people, { customerName: 'गुड्डी' }).candidates?.map(c => c.id), [2], 'a first name is a name, not a nickname');
+  const blouse = (id: number, at: number, chest: number) => ({ id, customerId: 1, customerName: 'बबीता देवी', updatedAt: at, items: [{ garment: 'blouse', measurements: { chest, waist: 30 } }] });
+  const orders = [blouse(1, 100, 34), blouse(15, 300, 34), blouse(9, 200, 36)] as unknown as Order[];
+  const fits = distinctFits(savedFits(1, orders));
+  assert.deepEqual(fits.map(f => f.order), [15, 9], 'the same numbers on #1 and #15 are one fit, the newest kept');
+  assert.equal(lastFit(1, orders, 'blouse')?.order, 15);
+  assert.equal(lastFit(1, orders, 'kurti'), undefined);
 });

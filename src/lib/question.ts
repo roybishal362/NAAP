@@ -4,7 +4,8 @@
 // this file checks it, and Naap asks it when she pauses. If the model is down, a fixed question is the fallback.
 import { normalize, type Measurements } from './parse.ts';
 import { safeLine } from './desk.ts';
-import { fieldLabel, garmentFields, type Lang } from './format.ts';
+import { fieldLabel, fmtNum, garmentFields, type Lang } from './format.ts';
+import { foldNumbers } from './numbers.ts';
 import type { FieldKey } from './vocab.ts';
 
 // Words of a change without its amount (text is normalized: lower case, no nukta, so थोड़ा → थोडा, बढ़ा → बढा).
@@ -26,6 +27,63 @@ export const FALLBACK_QUESTION: Record<Lang, string> = {
   hi: 'कौन सा नाप बदलना है, और कितना रखना है? नाप का नाम और आखिरी संख्या बोलें।',
   en: 'Which measurement should change, and to what? Say its name and the final value.',
 };
+
+// Which way (the same words the rules read as a change in dictation.ts; "ऊँचा गला" is neither: higher = shallower).
+const DOWN = /(?:^| )(?:कम|छोटा|छोटी|छोटे|घटा|घटाओ|घटाना|टाइट|पतला|पतली|kam|chhota|chhoti|chhote|chota|choti|ghata|ghatao|tight|patla|patli|short|shorter|reduce|decrease|less|smaller|narrower)(?= |$)/gu;
+const UP = /(?:^| )(?:ज्यादा|बडा|बडी|लंबा|लंबी|ढीला|ढीली|लूज|बढा|बढाओ|बढाना|गहरा|गहरी|चौडा|चौडी|zyada|jyada|bada|badi|lamba|lambi|dheela|dheeli|dhila|dhili|loose|badha|badhao|gehra|gehri|chauda|chaudi|longer|wider|deeper|bigger|more|increase)(?= |$)/gu;
+export type Way = 'down' | 'up';
+/** "नीचे से थोड़ा कम" → down. Both or neither → undefined. */
+export function direction(text: string): Way | undefined {
+  const t = normalize(text);
+  const down = new RegExp(DOWN.source, 'u').test(t), up = new RegExp(UP.source, 'u').test(t);
+  return down === up ? undefined : down ? 'down' : 'up';
+}
+
+// The only words a reply to "how much?" may hold: an amount, inches, a direction and small talk.
+const REPLY_WORDS = new Set(['इंच', 'इंचेस', 'inch', 'inches', 'हां', 'हा', 'जी', 'बस', 'और', 'थोडा', 'थोडी', 'सा', 'सी', 'कर', 'करो', 'करना', 'करें', 'कीजिए', 'कीजिये', 'दो', 'दीजिए', 'दीजिये', 'रखो', 'रखना', 'रखिए', 'रखिये', 'रखें', 'है', 'हैं', 'तक', 'से', 'लगभग', 'करीब', 'ठीक',
+  'haan', 'han', 'ha', 'ji', 'bas', 'aur', 'thoda', 'thodi', 'sa', 'kar', 'karo', 'karna', 'do', 'rakho', 'rakhna', 'hai', 'se', 'tak', 'make', 'it', 'by', 'about', 'around', 'just', 'okay', 'ok', 'yes', 'the', 'an', 'a']);
+const HALF = /(?:^| )(?:आधा|आधी|आधे|aadha|adha|half)(?: |$)/u;
+
+/** The amount in a short reply: "एक इंच" 1, "डेढ़" 1.5, "आधा इंच" 0.5, "दो इंच" 2 ("दो" alone could be "give"). */
+function replyAmount(tokens: { t: string; n?: number; weak?: boolean }[], text: string) {
+  const strong = tokens.filter(x => x.n !== undefined && !x.weak);
+  if (strong.length) return new Set(strong.map(x => x.n)).size === 1 ? strong[0].n : undefined;
+  const inch = tokens.findIndex((x, k) => x.n !== undefined && /^(?:इंच|इंचेस|inch|inches)$/u.test(tokens[k + 1]?.t ?? ''));
+  if (inch >= 0) return tokens[inch].n;
+  return HALF.test(text) ? 0.5 : undefined;
+}
+
+/** What Naap asked about one measurement, and what the tailor's first sentence said about which way. */
+export interface OpenQuestion { field: FieldKey; way?: Way; amount?: number }
+export type Reading = { phrase: string } | { ask: string; keep: OpenQuestion } | undefined;
+
+/** The tailor's reply to Naap's question about one measurement, turned into words the rules already handle.
+ *  A small amount on a value already on the slip is a change BY it ("लंबाई 1 इंच कम" → proposed 40 → 39, never written
+ *  as 1); a bigger number is the final value. Undefined: the reply is not about the amount (normal handling goes on). */
+export function readReply(reply: string, open: OpenQuestion, current: number | undefined, lang: Lang): Reading {
+  const text = normalize(reply);
+  const words = text.split(' ').filter(Boolean);
+  if (!words.length || words.length > 8) return;
+  const tokens = foldNumbers(words);
+  const strip = (w: string) => !new RegExp(DOWN.source, 'u').test(w) && !new RegExp(UP.source, 'u').test(w);
+  if (tokens.some(x => x.n === undefined && strip(x.t) && !REPLY_WORDS.has(x.t) && !HALF.test(x.t))) return;
+  const own = direction(text);
+  const n = replyAmount(tokens, text) ?? (own ? open.amount : undefined);
+  const hi = lang === 'hi';
+  const label = fieldLabel(open.field, lang);
+  if (n === undefined || n <= 0) {
+    if (!own) return;
+    return { ask: hi ? `${label}: कितने इंच ${own === 'down' ? 'कम' : 'ज़्यादा'}?` : `How much ${own === 'down' ? 'less' : 'more'} for the ${label.toLowerCase()}? Say the inches.`, keep: { ...open, way: own } };
+  }
+  const way = own ?? open.way;
+  const change = current !== undefined && n < 6 && (own !== undefined || n < current / 2);
+  if (change) {
+    if (!way) return { ask: hi ? `${label}: ${fmtNum(n)} इंच कम, या ज़्यादा?` : `${fmtNum(n)} inch less or more for the ${label.toLowerCase()}?`, keep: { ...open, amount: n } };
+    return { phrase: hi ? `${label} ${n} इंच ${way === 'down' ? 'कम' : 'ज़्यादा'}` : `${label} ${n} inch ${way === 'down' ? 'less' : 'more'}` };
+  }
+  if (current === undefined && n < 6) return { ask: hi ? `${label} का पूरा नाप बोलिए।` : `Say the full ${label.toLowerCase()} measurement.`, keep: open };
+  return { phrase: `${label} ${n}` };
+}
 
 export type Asked = { text: string; field?: FieldKey } | 'silent' | undefined;
 

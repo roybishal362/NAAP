@@ -1,9 +1,9 @@
 import { chosenPosition, garmentTarget } from '../lib/garmentTarget.ts';
 import { fittingRecordLines } from '../lib/fittingRecord.ts';
 import { fitClarification } from '../lib/fittingQuestions.ts';
-import { askQuestion, FALLBACK_QUESTION, namesPart, vagueFitting } from '../lib/question.ts';
+import { askQuestion, direction, FALLBACK_QUESTION, namesPart, readReply, vagueFitting, type OpenQuestion } from '../lib/question.ts';
 import { stitchingQuote, unbasedStitching } from '../lib/stitchingQuote.ts';
-import { resolveFittingCustomer, rememberedFits, savedFits, type SavedFit, reusableChoices, type DesignPreference } from '../lib/fittingMemory.ts';
+import { resolveFittingCustomer, rememberedFits, savedFits, distinctFits, lastFit, type SavedFit, reusableChoices, type DesignPreference } from '../lib/fittingMemory.ts';
 import { specialistJobs } from '../lib/fittingRouter.ts';
 import type { FittingListener } from './fittingChannel.ts';
 import { LiveSlip } from './LiveSlip.tsx';
@@ -81,6 +81,13 @@ function reviewSpeech(draft:Draft,lang:Lang) {
 function identifyDraft(d:Draft):Draft {
   if (d.sessionUid && d.items.every(i=>i.groupId)) return d;
   return {...d,sessionUid:d.sessionUid ?? newUid(),items:d.items.map(it=>it.groupId ? it : {...it,groupId:newUid()})};
+}
+/** A saved fit offered for the active garment. It is a suggestion: nothing is written until the tailor says "हाँ" or taps. */
+function fitResult(garment:string,fit:SavedFit):ParseResult {
+  return {intent:'order',items:[{garment,measurements:{...fit.measurements}}],removals:[],warnings:[]};
+}
+function fitTitle(fit:SavedFit,lang:Lang) {
+  return (lang==='hi'?'पिछला नाप':'Last fit')+(fit.order?' · #'+fit.order:'')+(fit.piece?(lang==='hi'?' · पीस ':' · piece ')+fit.piece:'')+(fit.title?' · '+fit.title:'');
 }
 
 export default function OrderScreen({ requestMic, micDevice, onDeviceChange, preferredEngine, onEngineChange, lang, speechLang, onSpeechLang, studio, initial, demo, onSaved, onBack, onLookup, onAsk }: OrderScreenProps) {
@@ -193,6 +200,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   // Question agent: a vague instruction gets one written question, asked when the tailor pauses.
   const questionTurn = useRef(0);
   const pendingQuestion = useRef<{ text: string; draft: Draft; at: number } | undefined>(undefined);
+  // Naap asked how much to change one measurement: the next short reply ("एक इंच") answers it. `was` = its value when asked.
+  const openQuestion = useRef<OpenQuestion & { scope: string; at: number; was?: number } | undefined>(undefined);
   const askVague = useRef<(text: string, fallback?: string) => void>(() => {});   // the slip identity Naap already asked "is this …?" about
   const handleTextRef = useRef<(text: string, fromMic?: boolean) => void>(() => {});
   const playback = useRef({ active: false, echoUntil: 0 });
@@ -343,6 +352,15 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const original = draftRef.current;
     if (phaseRef.current==='listening' && fromMic && blockedReadback.current && fittingPhrase(text,{item:original.active},!!original.customerName).result.intent==='confirm') return;
     setFitPrompt('');
+    // The reply to Naap's "कितना कम करना है?": a small amount becomes a change BY it (proposed from the current value), a big
+    // number the final value. Expires after 25 s, when the slip moves to another garment, or when that value changes.
+    const open=openQuestion.current;
+    if (open && (performance.now()-open.at>25000 || open.scope!==fitScope(original) || original.items[original.active]?.measurements[open.field]!==open.was)) openQuestion.current=undefined;
+    else if (open && !uncertain && phaseRef.current==='listening') {
+      const read=readReply(text,open,open.was,c.lang);
+      if (read && 'phrase' in read) { openQuestion.current=undefined; handleTextRef.current(read.phrase,false); return; }
+      if (read) { openQuestion.current={...open,...read.keep,at:performance.now()}; setFitPrompt(screenSpeech(read.ask,lang)); void say(read.ask); return; }
+    }
     // The front desk reads the opening sentence in parallel; the rules below still write any measurement at once.
     if (deskOpen.current && !uncertain && phaseRef.current==='listening' && !worksheetListener.current && !isNoise(text)) runDesk.current(text);
     const clarification=fitClarification(text,c.lang);
@@ -364,7 +382,15 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const answer=only ? yesNo(text) : undefined;
       if (only && answer==='yes') {
         chooseContact(only);
-        void db.orders.where('customerId').equals(only.id!).count().then(past=>{ if (live.current) { const line=linkedLine(only.name,past>0,voiceLang); setFitPrompt(screenSpeech(line,lang)); void say(line); } });
+        // Her record is open: last time's fit of this garment goes up as a suggestion, and the pause after this line asks "यही लगाएँ?".
+        void db.orders.where('customerId').equals(only.id!).toArray().then(orders=>{
+          const d=draftRef.current, it=d.items[d.active];
+          if (!live.current || d.customerId!==only.id || phaseRef.current!=='listening') return;
+          const fit=it?.garment && !Object.keys(it.measurements).length ? lastFit(only.id!,orders,it.garment) : undefined;
+          if (fit && it?.garment) { c.dismissProposal(); c.suggestWork(d,fitResult(it.garment,fit),fitTitle(fit,c.lang)); sync(); }
+          const line=linkedLine(only.name,voiceLang,fit ? 'offered' : it?.garment ? 'measure' : 'garment');
+          setFitPrompt(screenSpeech(line,lang)); void say(line);
+        });
         return;
       }
       if (only && answer==='no') { chooseContact(); void say(voiceLang==='hi'?'ठीक है, नया ग्राहक।':'Okay, a new customer.'); return; }
@@ -392,19 +418,23 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const menu=fitMenu?.scope===fitScope(original) ? fitMenu : undefined;
     if (phaseRef.current==='listening' && (wantsFit || menu)) {
       const garment=original.items[original.active]?.garment;
-      const options=menu && !wantsFit ? menu.fits : identityKey(original)===memoryScope.current ? historyRef.current.filter(f=>f.garment===garment && (!/confirmed/iu.test(text) || f.confirmed)) : [];
-      const pos=menu && !wantsFit ? chosenPosition(text) : undefined;
+      const options=menu && !wantsFit ? menu.fits : identityKey(original)===memoryScope.current ? distinctFits(historyRef.current.filter(f=>f.garment===garment && (!/confirmed/iu.test(text) || f.confirmed))) : [];
+      // In the menu a bare number picks a fit, "हाँ" takes the newest (listed first), "नहीं" closes it.
+      const reply=menu && !wantsFit && !uncertain ? yesNo(text) : undefined;
+      if (menu && reply==='no') { setFitMenu(undefined); void say(c.lang==='hi'?'ठीक है। नया नाप बताइए।':'Okay. Tell me the new measurements.'); return; }
+      const pos=menu && !wantsFit ? reply==='yes' ? 1 : chosenPosition(text) : undefined;
       if (wantsFit || pos!==undefined) {
         c.dismissProposal();sync();
         const choice=uncertain ? undefined : pos!==undefined ? options[pos-1] : options.length===1 ? options[0] : undefined;
-        if (choice) {
+        if (choice && garment) {
           setFitMenu(undefined);
-          const result:ParseResult={intent:'order',items:[{garment,measurements:{...choice.measurements}}],removals:[],warnings:[]};
-          c.suggestWork(original,result,describeFit(choice,c.lang));sync();
+          c.suggestWork(original,fitResult(garment,choice),fitTitle(choice,c.lang));sync();
         } else if (options.length) {
           setFitMenu({scope:fitScope(original),fits:options});
-          void say((c.lang==='hi'?'कौन सा पुराना नाप? नंबर बोलें। ':'Which past fit? Say its number. ')+options.slice(0,3).map((f,i)=>(i+1)+'. '+describeFit(f,c.lang)).join('. '));
-        } else void say(c.lang==='hi'?'ग्राहक और कपड़ा चुनें। पिछला नाप उपलब्ध नहीं है।':'I have no matching past fit for this customer and garment.');
+          // The list is on screen; reading nine numbers per fit aloud would take a minute.
+          const line=c.lang==='hi'?`${options.length} पुराने नाप हैं, स्क्रीन पर देखिए। सबसे नया लगाऊँ? "हाँ" बोलें, या नंबर बोलें।`:`I have ${options.length} past fits on screen. Use the newest? Say yes, or say a number.`;
+          setFitPrompt(screenSpeech(line,lang)); void say(line);
+        } else { const line=c.lang==='hi'?'इस ग्राहक का इस कपड़े का पिछला नाप नहीं मिला। नया नाप बताइए।':'I have no past fit of this garment for this customer. Tell me the new measurements.'; setFitPrompt(screenSpeech(line,lang)); void say(line); }
         return;
       }
       setFitMenu(undefined);
@@ -536,6 +566,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       if (asked === 'silent' && !fallback) return;      // the agent judged it talk between people
       const line = asked && asked !== 'silent' ? asked.text : fallback ?? (namesPart(text) ? FALLBACK_QUESTION[voiceLang] : undefined);
       if (!line) return;
+      // A question about one measurement: the reply ("एक इंच") is read against it, in the direction the first sentence gave.
+      openQuestion.current = asked && asked !== 'silent' && asked.field ? { field: asked.field, way: direction(text), scope: fitScope(d), at: performance.now(), was: it?.measurements[asked.field] } : undefined;
       const mic = session.current;
       if (mic?.isActive && !mic.quiet) { pendingQuestion.current = { text: line, draft: d, at: performance.now() }; return; }
       setFitPrompt(screenSpeech(line, lang)); void say(line);
@@ -576,15 +608,22 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       const who = draftRef.current.customerName;
       deskOpen.current = !who && deskTurns.current < 3;
       let memory: DeskMemory | undefined;
+      let fit: SavedFit | undefined;
       if (who) {
         const identity = resolveFittingCustomer(await db.customers.toArray(), { ...draftRef.current, customerName: who });
-        const past = identity.customer?.id ? await db.orders.where('customerId').equals(identity.customer.id).count() : 0;
+        const known = identity.customer?.id;
         const close = identity.choose && identity.candidates?.length === 1 ? identity.candidates[0] : undefined;
-        memory = { returning: Boolean(identity.customer?.id), pastFit: past > 0, twoMatches: Boolean(identity.choose && (identity.candidates?.length ?? 0) > 1), confirmName: close?.name };
+        const it = draftRef.current.items[draftRef.current.active];
+        // One customer by this exact name: her last fit of this garment is offered back, never written until "हाँ".
+        if (known && it?.garment && !Object.keys(it.measurements).length) fit = lastFit(known, await db.orders.where('customerId').equals(known).toArray(), it.garment);
+        memory = { returning: Boolean(known), offered: Boolean(fit), twoMatches: Boolean(identity.choose && (identity.candidates?.length ?? 0) > 1), confirmName: close?.name };
         // The desk asks "is this …?" or for the phone digits itself; the identity check that follows does not ask again.
         if (close || memory.twoMatches) { identityAsked.current = identityKey(draftRef.current); if (pendingIdentity.current?.scope === identityAsked.current) pendingIdentity.current.asked = true; }
       }
       if (!live.current || turn !== deskEpoch.current || draftRef.current.sessionUid !== slip) return;
+      const now = draftRef.current, active = now.items[now.active];
+      if (fit && active?.garment === fit.garment && !Object.keys(active.measurements).length) { conv.current.dismissProposal(); conv.current.suggestWork(now, fitResult(fit.garment, fit), fitTitle(fit, conv.current.lang)); sync(); }
+      else if (memory) memory.offered = false;
       const garments = draftRef.current.items.map(it => it.garment).filter((g): g is string => Boolean(g));
       const line = deskReply({ ...reading, name: who, garments }, voiceLang, memory);
       setFitPrompt(screenSpeech(line, lang));

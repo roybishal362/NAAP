@@ -137,16 +137,21 @@ export function rulesDesk(text: string, orders: Order[]): DeskReading | undefine
   if (garments.length) return { intent: 'fitting', garments, say: '', source: 'rules' };
 }
 
-export interface DeskMemory { returning: boolean; pastFit: boolean; twoMatches: boolean; confirmName?: string }
+/** What the phone's own book knew. `offered`: this customer's last fit of this garment is on screen as a suggestion. */
+export interface DeskMemory { returning: boolean; offered?: boolean; twoMatches: boolean; confirmName?: string }
+const FOUND_FIT: Record<Lang, string> = { hi: 'पिछली बार का नाप मिल गया।', en: 'I found the last fit.' };
 
 /** "Is this Priya Sharma?": one customer in the book is close to the name heard. */
 export function isThis(fullName: string, lang: Lang) {
   return lang === 'hi' ? `क्या ये ${fullName} जी हैं?` : `Is this ${fullName}?`;
 }
 /** Said after the tailor confirms: the record is open, and what Naap remembers. */
-export function linkedLine(fullName: string, pastFit: boolean, lang: Lang) {
-  if (lang === 'hi') return `ठीक है, ${fullName} जी।` + (pastFit ? ' पिछला नाप मेरे पास है। "पिछला नाप लो" बोलें तो वही लगा दूँ।' : '');
-  return `Okay, ${fullName}.` + (pastFit ? ' I have the last measurements. Say "use the last fit" and I will fill them in.' : '');
+export function linkedLine(fullName: string, lang: Lang, next: 'offered' | 'measure' | 'garment') {
+  const hi = lang === 'hi';
+  const then = next === 'offered' ? FOUND_FIT[lang]
+    : next === 'garment' ? (hi ? 'कौन सा कपड़ा बनाना है?' : 'Which garment are we making?')
+    : (hi ? 'पहला नाप बताइए।' : 'Tell me the first measurement.');
+  return (hi ? `ठीक है, ${fullName} जी। ` : `Okay, ${fullName}. `) + then;
 }
 const YES = new Set(['हाँ', 'हां', 'हा', 'जी', 'सही', 'वही', 'हैं', 'है', 'बिल्कुल', 'haan', 'han', 'ha', 'ji', 'yes', 'yeah', 'yep', 'sahi', 'wahi', 'hain', 'hai', 'correct', 'right', 'bilkul', 'she', 'he', 'is', 'it']);
 const NO = new Set(['नहीं', 'नही', 'ना', 'nahi', 'nahin', 'nhi', 'no', 'nope', 'na']);
@@ -170,9 +175,11 @@ export function deskReply(reading: DeskReading, lang: Lang, memory?: DeskMemory)
     : name ? (hi ? `ठीक है, ${name} जी का नाप।` : `Okay, ${name}.`)
     : g ? (hi ? `${label} का नाप।` : `A ${label.toLowerCase()}.`) : '';
   const asking = Boolean(memory?.confirmName || memory?.twoMatches);
-  const remember = asking ? '' : memory?.pastFit ? (hi ? 'पिछला नाप भी मेरे पास है।' : 'I have the last measurements too.')
+  const remember = asking ? '' : memory?.offered ? FOUND_FIT[lang]
     : memory?.returning ? (hi ? 'ये पुराने ग्राहक हैं।' : 'A returning customer.') : '';
-  const next = memory?.confirmName ? isThis(memory.confirmName, lang)
+  // With the last fit on screen, the next words are its own question ("ब्लाउज़ · छाती … यही लगाएँ?"), asked when the tailor pauses.
+  const next = memory?.offered && !asking ? ''
+    : memory?.confirmName ? isThis(memory.confirmName, lang)
     : memory?.twoMatches ? (hi ? 'इस नाम के दो ग्राहक हैं, फ़ोन के आखिरी चार अंक बताइए।' : 'Two customers have this name; tell me the last four digits of the phone.')
     : !name && !g ? (hi ? 'ज़रूर। किसका नाप लेना है?' : 'Sure. Whose measurements are we taking?')
     : !name ? (hi ? 'किसका ऑर्डर है?' : 'Whose order is it?')

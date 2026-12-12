@@ -64,6 +64,21 @@ function lev(a: string, b: string): number {
 }
 
 /** Returns candidates sorted best-first with a score 0..1. */
+/** Two whole names within a slip of each other ("गुड्डी की मम्मी" ≈ "guddi ki mummy"). Whole names only, never a first word. */
+export function closeNames(a: string, b: string): boolean {
+  const x = nameKey(a), y = nameKey(b);
+  if (!x || !y) return false;
+  if (1 - lev(x, y) / Math.max(x.length, y.length) >= 0.85) return true;
+  // Hindi vowels have no one spelling (मम्मी → "mami", typed "mummy"), and a mother is माँ, मम्मी, maa or mummy:
+  // multi-word names also match on their consonants once the relation word is read as one word.
+  const skeleton = (k: string) => k.split(' ').map(w => RELATION[w] ?? w[0] + w.slice(1).replace(/[aeiouy]/g, '')).join(' ');
+  return x.includes(' ') && skeleton(x) === skeleton(y);
+}
+const RELATION: Record<string, string> = Object.fromEntries([
+  ...['m', 'man', 'mami', 'mumy', 'mumi', 'mam', 'mom', 'mother', 'mat', 'amm', 'am'].map(w => [w, 'MOTHER']),
+  ...['pap', 'papa', 'pitaji', 'pitaj', 'father', 'dad', 'bap', 'babuji', 'babuj'].map(w => [w, 'FATHER']),
+]);
+
 export function matchNames<T extends { name: string }>(query: string, list: T[]): { item: T; score: number }[] {
   const q = nameKey(query);
   if (!q) return [];
