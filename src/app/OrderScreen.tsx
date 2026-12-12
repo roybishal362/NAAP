@@ -427,8 +427,20 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       if (menu && reply==='no') { setFitMenu(undefined); void say(c.lang==='hi'?'ठीक है। नया नाप बताइए।':'Okay. Tell me the new measurements.'); return; }
       const pos=menu && !wantsFit ? reply==='yes' ? 1 : chosenPosition(text) : undefined;
       if (wantsFit || pos!==undefined) {
-        c.dismissProposal();sync();
         const choice=uncertain ? undefined : pos!==undefined ? options[pos-1] : options.length===1 ? options[0] : undefined;
+        // That same fit is already on screen (offered when she was linked): "पिछला नाप लो" is her yes, not a request
+        // to show it again. Write it, the way a tap on "यही लगाएँ" does, and say "हो गया".
+        const shown=c.proposal;
+        if (wantsFit && choice && shown && shown.text===fitTitle(choice,c.lang)) {
+          setFitMenu(undefined);
+          const step=c.acceptProposal(original,shown,phaseRef.current);
+          if (step.draft!==original) { const nd=withLog(original,step.draft,'voice'); draftRef.current=nd; setDraft(nd); }
+          if (step.landed) setLanded(step.landed);
+          setProposal(undefined); sync();
+          if (step.say) { setFitPrompt(screenSpeech(step.say,lang)); void say(step.say); }
+          return;
+        }
+        c.dismissProposal();sync();
         if (choice && garment) {
           setFitMenu(undefined);
           c.suggestWork(original,fitResult(garment,choice),fitTitle(choice,c.lang));sync();
