@@ -29,6 +29,11 @@ const NECK_WORD = /\b(?:gala|gale|galaa|neck)\b|गला|गले/iu;
 // A number said right before "meter" is cloth bought, never a body measurement in inches (seen when a busy minute sent
 // "kapda dukan se, navy blue wool, teen meter" to the measurement agent and "teen meter" became a length of 3).
 const METER = /((?:[^\s,।]+\s+){0,2}[^\s,।]+)\s*(?:met(?:er|re)s?|mtr|मीटर)(?![\p{L}])/giu;
+// Whose cloth, from the words when they are clear (120b once read "kapda unka apna hai" as the shop's): only "dukan" =
+// the shop's; only "apna / unka / khud / laayi / ghar se" = the customer's; both or neither → the agent's reading.
+const SHOP_CLOTH = /\b(?:dukan|dukaan|shop)\b|दुकान/iu;
+const OWN_CLOTH = /\b(?:apna|apne|apni|unka|unke|unki|khud|laayi|layi|laaye|laye|ghar)\b|अपना|अपने|अपनी|उनका|उनके|उनकी|ख़?ुद|लाई|लाए|घर/iu;
+export const clothOwner = (t: string) => SHOP_CLOTH.test(t) === OWN_CLOTH.test(t) ? undefined : SHOP_CLOTH.test(t) ? 'shop' : 'customer';
 export const clothQty = (text: string) => [...text.matchAll(METER)].flatMap(m => numbersIn(m[1]).slice(-1));
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
 
@@ -245,8 +250,11 @@ export function check(run: AgentRun, heard: string, d: Draft, today: string, lan
     const cloth = ds.cloth;
     if (cloth) {
       const parts: string[] = [];
-      if (cloth.owner === 'customer') parts.push(lang === 'hi' ? 'कपड़ा ग्राहक का' : "customer's cloth");
-      if (cloth.owner === 'shop') parts.push(lang === 'hi' ? 'कपड़ा दुकान से' : 'cloth from the shop');
+      const said = clothOwner(route.parts.filter(p => p.agent === 'design').map(p => p.text).join(' ') || heard);
+      if (said && cloth.owner !== 'unknown' && said !== cloth.owner) rejected.push(`cloth owner ${cloth.owner}: the words say ${said}`);
+      const owner = said ?? cloth.owner;
+      if (owner === 'customer') parts.push(lang === 'hi' ? 'कपड़ा ग्राहक का' : "customer's cloth");
+      if (owner === 'shop') parts.push(lang === 'hi' ? 'कपड़ा दुकान से' : 'cloth from the shop');
       const fabric = cloth.fabric?.toLowerCase().trim();
       const fabricOptions = choices.fabric as Record<string, readonly [string, string]>;
       if (fabric && fabricOptions[fabric]) { const it = group(activeGarment); it.requirements = { ...it.requirements, fabric } as Requirements; parts.push(fabricOptions[fabric][lang === 'hi' ? 1 : 0]); }

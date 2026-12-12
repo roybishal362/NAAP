@@ -9,7 +9,7 @@ import type { Conversation } from '../lib/conversation.ts';
 import type { Customer } from '../lib/db.ts';
 import { fieldLabel, spokenNum, type Lang } from '../lib/format.ts';
 import { requiredFor } from './spec.js';
-import type { Checked } from './checker.ts';
+import { phoneFrom, type Checked } from './checker.ts';
 import { capacityOn, nextFreeDay, type RateCard } from './rateCard.ts';
 import { dateLabel, markAsked, nextAsk, type CallState, type Pending } from './plan.ts';
 import type { BookOut } from './types.ts';
@@ -64,6 +64,13 @@ export function applyTurn(t: TurnIn): TurnOut {
   let landed: string | undefined;
   let ask: { text: string; pending?: Pending; key?: string } | undefined;
   const before = d;
+
+  // The answer to Naap's phone question is the customer's number, whichever agent the words were given to (seen on the
+  // preview: "98301 23456" went to the book agent and the number was lost).
+  if (!c.phone && s.lastAsk === 'phone') {
+    const ph = phoneFrom(c.heard);
+    if (ph) { c.phone = ph; c.done.push(lang === 'hi' ? 'फ़ोन नंबर' : 'phone number'); c.book = undefined; c.ignored = false; }
+  }
 
   // ---- the open question: yes / no / undo / done / more / skip ----
   const p = s.pending;

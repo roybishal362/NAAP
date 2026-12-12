@@ -413,3 +413,30 @@ test('cloth: "teen meter" is cloth bought, never a body measurement', async () =
   assert.equal(r('chhati 36, kapda silk'), 'measurement');
   assert.equal(r('kamar 34, chhati 36'), 'measurement');
 });
+
+test('cloth: whose cloth comes from the words when they are clear', () => {
+  const cloth = (text: string, owner: 'customer' | 'shop') => check(run({ parts: [{ agent: 'design', text }] }, {
+    design: { same_as_last: false, choices: [], notes: [], latkan_count: null, cloth: { owner, fabric: 'silk', meters_words: null, color: null } },
+  }), text, blouse(), TODAY, 'hi');
+  const own = cloth('kapda unka apna hai, silk ka', 'shop'); // 120b's reading, seen on the preview
+  assert.match(own.done.join(' '), /कपड़ा ग्राहक का/);
+  assert.match(own.rejected.join(' '), /the words say customer/);
+  assert.match(cloth('cup dukan wale, kapda apna', 'customer').done.join(' '), /कपड़ा ग्राहक का/, 'mixed words: the agent decides');
+  assert.match(cloth('kapda dukan se', 'customer').done.join(' '), /कपड़ा दुकान से/);
+});
+
+test('phone: the answer to the phone question is the number, whichever agent it went to', async () => {
+  const conv = new Conversation('hi'), s = newCall();
+  s.lastAsk = 'phone'; s.asked.phone = 1;
+  // seen on the preview: the orchestrator gave "98301 23456" to the book agent, which found nothing
+  const c = check(run({ visit: 'question', parts: [{ agent: 'book', text: '98301 23456' }] }, { book: null }), '98301 23456', blouse(), TODAY, 'hi');
+  const t = applyTurn({ checked: c, draft: blouse(), state: s, conv, lang: 'hi', card: DEFAULT_RATES, due: () => 0 });
+  assert.equal(t.draft.phone, '9830123456');
+  assert.match(t.facts.done.join(' '), /फ़ोन नंबर/);
+  assert.notEqual(t.action, 'book');
+  // and the server sends a bare number to the customer agent, while a real book question stays
+  const { normalizeRoute } = await import('../../api/ai/_agents.js');
+  const r = (text: string) => normalizeRoute({ small_talk: false, visit: 'question', garments: [], control: 'none', parts: [{ agent: 'book', text }] }, text).parts[0].agent;
+  assert.equal(r('unka number 98301 23456'), 'customer');
+  assert.equal(r('Pinky 98301 23456 ka hisaab'), 'book');
+});

@@ -153,7 +153,7 @@ Rules:
 - "teen chauthai / three quarter" sleeve → sleeve threeQuarter.
 - latkan with a count ("4 latkan") → latkan yes and latkan_count 4.
 - cups: cups_from = shop when they come from the shop ("dukan wale", "dukan se", "aap laga dena"), customer when she brings her own ("apne", "wo layengi"); else null.
-- cloth: whose cloth (customer brought it = customer; from the shop = shop), fabric, meters as heard, colour; null if cloth is not mentioned.
+- cloth: whose cloth (customer = the customer's own: "apna kapda", "unka khud ka", "wo laayi hain", "ghar se laaye"; shop = "dukan se", "dukan ka", "hamare yahan se"), fabric, meters as heard, colour; null if cloth is not mentioned.
 - "pichli baar jaisa / same design / wahi design" → same_as_last true.
 Return JSON.`;
 }
@@ -183,7 +183,7 @@ function replyPrompt(lang) {
     : 'Hindi in Devanagari script (a Hindi voice reads it aloud), with the everyday words tailoring shops use (ब्लाउज़, लैपल, बटन, लेस)';
   return `You are Naap: a warm, respectful woman assistant in an Indian tailoring shop, speaking to the TAILOR while she serves a customer.
 You get FACTS (JSON) decided by the app. Write Naap's next line in two parts. Language: ${language}. Natural and varied, never robotic; "जी" where natural.
-ack: ONE short sentence (under 12 words) saying what was just written, from facts.done ONLY. If more than 3 items, say how many and the last one. Add facts.warn and facts.steer if present. Empty string if facts.done, warn and steer are all empty. Never a question. Never claim anything not in facts.done.
+ack: ONE short sentence (under 12 words) saying what was just written, from facts.done ONLY: a full spoken sentence that says it was written ("फ़ोन नंबर लिख लिया।", "एडवांस ₹200 नोट कर लिया।"), never a bare list of items. If more than 3 items, say how many and the last one. Add facts.warn and facts.steer if present. Empty string if facts.done, warn and steer are all empty. Never a question. Never claim anything not in facts.done.
 question: facts.ask said naturally in at most 14 words. SAME meaning, SAME options and SAME amounts/dates as facts.ask; do not ask anything else. Empty string if facts.ask is empty.
 If facts.goodbye: ack = a warm thank-you to the customer wishing her a good day; question = "".
 Never write a number, price, date or name that is not in the facts. Write the customer's name only as {name}, exactly as in the facts, and at most ONCE in the whole line (ack and question together).
@@ -222,6 +222,9 @@ export function normalizeRoute(route, sentence) {
   // A cloth sentence sent to the measurement agent (seen when 120b was busy and 20b routed: "kapda dukan se, navy blue
   // wool, teen meter" → measurement, and "teen meter" became a length of 3): cloth words and no body part = cloth.
   route.parts = route.parts.map(p => p.agent === 'measurement' && CLOTH.test(p.text) && !BODY.test(p.text) ? { ...p, agent: 'design' } : p);
+  // A bare phone number is the current customer's, never a book question (seen on the preview: "98301 23456" given to
+  // the book agent, and the number was lost).
+  route.parts = route.parts.map(p => p.agent === 'book' && PHONE_ONLY(p.text) ? { ...p, agent: 'customer' } : p);
   if (sentence !== undefined && !route.parts.length && !route.small_talk && (route.control ?? 'none') === 'none' && CLOTH.test(sentence)) {
     route.parts = [{ agent: 'design', text: sentence }];
     route.repaired = 'cloth';
@@ -229,6 +232,11 @@ export function normalizeRoute(route, sentence) {
   return route;
 }
 const FABRIC_WORDS = Object.values(OPTIONS.fabric ?? {}).flatMap(w => String(w).split(/,\s*/)).filter(w => w.length > 2);
+const PHONE_ONLY = text => {
+  const digits = String(text).replace(/\D/g, '');
+  const rest = String(text).replace(/[\d\s+().,-]/g, ' ').replace(/(?<![\p{L}])(?:number|no|phone|mobile|mob|hai|ka|ki|ke|unka|inka|mera|ji|नंबर|फ़ोन|फोन|मोबाइल|है|का|की|के)(?![\p{L}])/giu, '').trim();
+  return digits.length >= 10 && digits.length <= 12 && !rest;
+};
 const BODY_WORDS = Object.values(FIELD_WORDS).flatMap(w => String(w).replace(/\([^)]*\)/g, '').split(/,\s*/)).map(w => w.trim()).filter(w => w.length > 1);
 const BODY = new RegExp(`(?<![\\p{L}])(?:${BODY_WORDS.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}])`, 'iu');
 const CLOTH = new RegExp(String.raw`\b(?:kap[dr]a|kapde|kapre|cloth|fabric|material|met(?:er|re)s?|${FABRIC_WORDS.join('|')})\b|कपड़|कपडा|कपडे|मीटर`, 'iu');
