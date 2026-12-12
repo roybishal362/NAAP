@@ -9,8 +9,8 @@ type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const store = (): Store | undefined => { try { return globalThis.localStorage; } catch { return undefined; } };
 
 export function keepUnsaved(d: Draft, now = Date.now(), s = store()) {
-  if (!s) return;
-  try { if (hasContent(d)) s.setItem(KEY, JSON.stringify({ at: now, draft: d })); else s.removeItem(KEY); } catch { /* storage full or blocked */ }
+  if (!s) return false;
+  try { if (hasContent(d)) s.setItem(KEY, JSON.stringify({ at: now, draft: d })); else s.removeItem(KEY); return true; } catch { return false; }
 }
 export function readUnsaved(now = Date.now(), s = store()): Draft | undefined {
   try {

@@ -1,5 +1,7 @@
+import { resolveFittingCustomer, reusableChoices, type DesignPreference } from './fittingMemory.ts';
 import { dialNumber, type Contact, type Material, type Studio } from './billing.ts';
 import { hasItemDetails, type Design } from './catalogue.ts';
+import { minimumPieces, piecePhotos } from './piecePhotos.ts';
 import { dbName } from './workspace.ts';
 import Dexie, { type Table } from 'dexie';
 import type { Item } from './parse.ts';
@@ -11,8 +13,10 @@ import { newUid, STAGES, upgradeOrder, type OrderHistory, type Status } from './
 export type { Status };
 export const STATUSES: Status[] = STAGES;
 
-export interface Customer extends Contact { id?: number; uid?: string; key: string; createdAt: number }
+export interface FittingClip {blob:Blob;expiresAt:number}
+export interface Customer extends Contact { designPreferences?:DesignPreference[]; id?: number; uid?: string; key: string; createdAt: number }
 export interface Order extends OrderHistory {
+  fittingRecord?:import('./fittingRecord.ts').FittingRecord;
   id?: number;
   customerId: number;
   customerName: string;
@@ -23,6 +27,7 @@ export interface Order extends OrderHistory {
   phone?: string;
   items: Item[];
   price?: number;
+  shipping?: number;
   advance?: number;
   delivery?: string;
   orderedOn?: string;
@@ -37,6 +42,7 @@ class NaapDB extends Dexie {
   customers!: Table<Customer, number>;
   orders!: Table<Order, number>;
   designs!: Table<Design, number>;
+  clips!: Table<FittingClip & {orderUid:string},string>;
   photos!: Table<{ id: string; data: string }, string>;
   constructor() {
     super(dbName);
@@ -54,10 +60,18 @@ class NaapDB extends Dexie {
         await tx.table('orders').toCollection().modify((o: Order) => { Object.assign(o, upgradeOrder(o)); });
       });
     this.version(4).stores({ photos: 'id' });
+    this.version(5).stores({ clips:'orderUid, expiresAt' });
   }
 }
 
 export const db = new NaapDB();
+if (typeof window!=='undefined') {
+  const expire=()=>{void db.clips.where('expiresAt').belowOrEqual(Date.now()).delete().catch(()=>{});};
+  db.on('ready',()=>{queueMicrotask(expire);});
+  window.addEventListener('pageshow',expire);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) expire();});
+  window.setInterval(expire,60000);
+}
 
 /** Resolve an order only when the supplied contact details identify one customer. */
 export function findContact(customers: Customer[], name: string, phone?: string, address?: string, homeName?: string) {
@@ -91,31 +105,53 @@ export async function saveContact(contact: Contact, id?: number) {
   return db.customers.add({ ...fields, uid: newUid(), createdAt: Date.now() });
 }
 
-export async function saveDraft(d: Draft, fallbackName: string, studio: Studio = { shopName: 'Naap' }): Promise<Order> {
-  return db.transaction('rw', db.customers, db.orders, async () => {
-    const name = d.customerName?.trim();
-    let cust: Customer;
-    if (name || d.customerId) {
-      cust = await upsertCustomer(name || fallbackName, d.phone, d.customerId, d);
-    } else {
-      const samePhone = d.phone ? (await db.customers.toArray()).filter((c) => dialNumber(c.phone) === dialNumber(d.phone)) : [];
-      if (samePhone.length === 1) cust = samePhone[0];
-      else {
-        cust = { uid: newUid(), name: fallbackName, key: nameKey(fallbackName), phone: d.phone, address: d.address, homeName: d.homeName, createdAt: Date.now() };
-        cust.id = await db.customers.add(cust);
-      }
+export async function saveDraft(d: Draft, fallbackName: string, studio: Studio = { shopName: 'Naap' }, record?:Pick<NonNullable<Order['fittingRecord']>,'lang'|'lines'>, clip?:FittingClip, preferenceGroup?:string): Promise<Order> {
+  return db.transaction('rw', db.customers, db.orders, db.clips, db.photos, async () => {
+    if (d.sessionUid) {
+      const existing=await db.orders.where('uid').equals(d.sessionUid).first();
+      if (existing) return existing;
     }
+    const name=d.customerName?.trim() || fallbackName;
+    const resolved=d.newCustomer && !d.customerId ? {customer:undefined,choose:false}
+      : resolveFittingCustomer(await db.customers.toArray(),d);
+    if (resolved.choose) throw new Error('Choose the customer for this order');
+    let cust=resolved.customer;
+    if (cust) cust=await upsertCustomer(cust.name,d.phone,cust.id,d);
+    else {
+      cust={uid:newUid(),name,key:nameKey(name),phone:d.phone,address:d.address,homeName:d.homeName,createdAt:Date.now()};
+      cust.id=await db.customers.add(cust);
+    }
+    const kept=d.items.filter(hasItemDetails);
+    const links=new Set(kept.flatMap(it=>[it.referencePhotoId,...piecePhotos(it).map(p=>p.id)].filter((id):id is string=>!!id)));
+    if (links.size && (await db.photos.bulkGet([...links])).some(row=>!row?.data)) throw new Error('missing-photo');
+    if (kept.some(it=>minimumPieces(it)>(it.quantity??1))) throw new Error('missing-piece');
+    const changes=d.changes?.flatMap(c=>{
+      const index=kept.indexOf(d.items[c.item]);
+      return index<0 ? [] : [{...c,item:index}];
+    });
     const now = Date.now();
     const o: Order = {
       customerId: cust.id!, customerName: cust.name, phone: cust.phone, address: cust.address, homeName: cust.homeName,
       studio: { shopName: studio.shopName.trim() || 'Naap', tailorName: studio.tailorName, shopPhone: studio.shopPhone, shopAddress: studio.shopAddress },
-      items: d.items.filter(hasItemDetails),
-      materials: d.materials, price: d.price, advance: d.advance, delivery: d.delivery, orderedOn: d.orderedOn, rush: d.rush, notes: d.notes,
+      items: kept,
+      materials: d.materials, price: d.price, shipping: d.shipping, advance: d.advance, delivery: d.delivery, orderedOn: d.orderedOn, rush: d.rush, notes: d.notes,
+      ...(record?.lines.length && {fittingRecord:{at:now,confirmedBy:'operator' as const,lang:record.lang,lines:[...record.lines]}}),
       status: 'new', createdAt: now, updatedAt: now,
-      uid: newUid(), statusHistory: [{ at: now, status: 'new' }],
-      ...(d.changes?.length && { changes: d.changes.map((c) => ({ ...c, at: Math.min(c.at, now) })) }),
+      uid: d.sessionUid ?? newUid(), statusHistory: [{ at: now, status: 'new' }],
+      ...(changes?.length && { changes: changes.map((c) => ({ ...c, at: Math.min(c.at, now) })) }),
     };
     o.id = await db.orders.add(o);
+    const selected=preferenceGroup && kept.find(it=>it.groupId===preferenceGroup);
+    if (selected && selected.garment) {
+      const choices=reusableChoices(selected);
+      if (choices) await db.customers.update(cust.id!,{designPreferences:[
+        ...(cust.designPreferences ?? []).filter(p=>p.garment!==selected.garment),
+        {garment:selected.garment,choices,at:now,orderUid:o.uid!}
+      ]});
+    }
+    if (clip && clip.expiresAt>now && clip.expiresAt<=now+7*86400000 && clip.blob.size>0 && clip.blob.size<=1000000) {
+      await db.clips.add({orderUid:o.uid!,blob:clip.blob,expiresAt:clip.expiresAt});
+    }
     return o;
   });
 }
@@ -151,9 +187,10 @@ export interface Removed { customers: Customer[]; orders: Order[] }
 
 /** Deletes an order for real and returns it, so the screen can offer Undo. */
 export async function deleteOrder(id: number): Promise<Removed> {
-  return db.transaction('rw', db.orders, async () => {
+  return db.transaction('rw', db.orders, db.clips, db.photos, async () => {
     const o = await db.orders.get(id);
     if (!o) return { customers: [], orders: [] };
+    if(o.uid) await db.clips.delete(o.uid);
     await db.orders.delete(id);
     return { customers: [], orders: [o] };
   });
@@ -161,9 +198,10 @@ export async function deleteOrder(id: number): Promise<Removed> {
 
 /** Deletes a customer and every order of theirs (the right to be forgotten), returning them for Undo. */
 export async function deleteCustomer(id: number): Promise<Removed> {
-  return db.transaction('rw', db.customers, db.orders, async () => {
+  return db.transaction('rw', db.customers, db.orders, db.clips, db.photos, async () => {
     const c = await db.customers.get(id);
     const orders = await db.orders.where('customerId').equals(id).toArray();
+    await db.clips.bulkDelete(orders.flatMap(o=>o.uid ? [o.uid] : []));
     await db.orders.bulkDelete(orders.map((o) => o.id!));
     await db.customers.delete(id);
     return { customers: c ? [c] : [], orders };

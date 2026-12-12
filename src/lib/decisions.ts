@@ -1,3 +1,4 @@
+import { pocketNote } from './fittingNotes.ts';
 import { garmentLabel, type Lang } from './format.ts';
 import type { Item } from './parse.ts';
 import { requirementLines } from './requirements.ts';
@@ -43,7 +44,8 @@ export function pocketPlacement(notes: GarmentDecision[] = []) {
 /** Move an explicitly sided pocket request onto the garment's decision list. Preserve other notes on the same item. */
 export function recordPocket(item: Item, words: string): Item {
   if (!item.garment || !sideOf(words) || !pocketWords.test(words)) return item;
-  const text = words.trim().replace(/[.।]+$/u, '');
+  const text = pocketNote(words);
+  if (!text || !sideOf(text)) return item;
   const lines = item.requirements?.instructions?.split('\n') ?? [];
   if (!lines.includes(text)) return item;
   const instructions = lines.filter(line => line !== text).join('\n') || undefined;

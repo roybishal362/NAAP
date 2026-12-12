@@ -1,4 +1,6 @@
+import { fittingNote, pocketNote } from './fittingNotes.ts';
 import { repairTranscript } from './asrFix.ts';
+import { needsOrderTotal } from './billing.ts';
 import { foldNumbers } from './numbers.ts';
 import { normalize, parse } from './parse.ts';
 import { FIELDS, GARMENTS, META, type FieldKey } from './vocab.ts';
@@ -46,9 +48,37 @@ export function namedField(raw: string) {
   return fieldWords().find(f => f.text === field)?.key;
 }
 
+/** Recognize an introduction separately so a name cannot consume the measurements in the same breath. */
+export function fittingIntroduction(raw:string) {
+  if (!/(?:maap|map|naap|nap|माप|नाप|fitting|फिटिंग|measurement)/iu.test(raw)) return;
+  const line=normalize(raw);
+  if (isQuestion(raw,line) || /(?:^| )(?:said|बोला|कहा)(?: |$)/u.test(line)) return;
+  const start=line.replace(/^(?:(?:chalo|चलो|ab|अब|aaj|आज|hum|ham|हम) )+/u,'');
+  if (/^(?:कल|kal|tomorrow|yesterday|वो|वह|they|उनका|उसका) /u.test(start)) return;
+  let introGarment='';
+  const fittingStart=start.replace(/ (ka|ki|ke|का|की|के) ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+)?) (?=(?:maap|map|naap|nap|नाप|माप)(?: |$))/u,(whole,owner:string,phrase:string)=>{
+    const garment=phrase.replace(/ (?:ka|ki|ke|का|की|के)$/u,'');
+    if (!garmentNames.has(garment)) return whole;
+    introGarment=garment;
+    return ' '+owner+' ';
+  });
+  const hindi=fittingStart.match(/^([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,2}?) (?:ji |जी )?(?:ka|ki|ke|का|की|के) (?:maap|map|naap|nap|नाप|माप|measurements?|मेजरमेंट|fitting|फिटिंग)(?: (?:le (?:rahe|rahi|raha|rhe|rhi) (?:hai|hain|hen|hu|hoon|h)|ले (?:रहे|रही|रहा) (?:हैं|है|हूं)|lete (?:hain|hai)|लेते (?:हैं|है)|lena hai|लेना है))?(?: (.+))?$/u);
+  const english=start.match(/^(?:we are taking|we re taking|taking|let s take|i am taking|i m taking) ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,2}?) (?:s )?measurements?(?: (.+))?$/u);
+  if (hindi && / (?:ka|ki|ke|का|की|के) (?:maap|map|naap|nap|नाप|माप)$/u.test(start) && !/(?: ji |जी )/u.test(start)) return;
+  const match=hindi ?? english;
+  if (!match) return;
+  const tail=match[2]?.replace(/^(?:aur|और|and) /u,'') ?? '';
+  // “Suraj ka maap kal lenge” is a future appointment. Only fitting data may follow the introduction.
+  if (tail && !fieldWords().some(f=>(' '+tail+' ').includes(' '+f.text+' ')) && ![...garmentNames].some(g=>(' '+tail+' ').includes(' '+g+' '))) return;
+  if (tail && /^(?:kal|कल|nahi|नहीं|baad|बाद|tomorrow|later|will) /u.test(tail)) return;
+  const name=answerName(match[1].replace(/जी$/u,''));
+  if (name) return {name,tail:[introGarment,tail].filter(Boolean).join(' ')};
+}
+
 /** Context belongs to one garment. Unlabelled numbers need either a pending field or an explicit correction. */
 export function fittingPhrase(raw: string, context: FittingContext, hasName: boolean) {
-  let text = repairTranscript(raw);
+  const intro=fittingIntroduction(raw);
+  let text = repairTranscript(intro ? intro.tail : raw);
   // A split Hindi half-marker can otherwise silently turn a half inch into a whole inch.
   const unclearHalf = /(?:^|\s)सार है (?=\d|[ऀ-ॿ]+)/u.test(text) && fieldWords().some(f => text.startsWith(f.text+' सार है '));
   if (unclearHalf) text = text.replace(' सार है ', ' साढे ');
@@ -77,6 +107,17 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
     || META.note.some(term => (' '+text+' ').includes(' '+normalize(term)+' '));
   const ending = styleEnding ? undefined : fieldWords().find(f => fieldEnding === f.text || fieldEnding.endsWith(' '+f.text));
   const result = parse(text);
+  if (result.notes) result.notes=fittingNote(result.notes);
+  // An explicit spoken instruction can contain an aside. Keep only complete fitting clauses.
+  if (/^(?:instructions?|निर्देश)(?:[\s:：]|$)/iu.test(raw.trim())) {
+    const note=fittingNote(raw.trim().replace(/^(?:instructions?|निर्देश)[\s:：]+/iu,''));
+    for (const item of result.items) item.requirements=note ? {instructions:note} : undefined;
+  }
+  // Normalization drops the minus sign, so check a signed amount against the original wording as well.
+  if ((result.price!==undefined || result.advance!==undefined || result.shipping!==undefined) && needsOrderTotal(raw)) {
+    delete result.price; delete result.advance; delete result.shipping;
+    result.warnings.push('order-total-needed');
+  }
   const words = text.split(' ');
   const hasNumber = foldNumbers(words).some(t=>t.n !== undefined && !t.weak);
   const hasField = fieldWords().some(f=>(' '+text+' ').includes(' '+f.text+' '));
@@ -108,6 +149,11 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   if (result.name && !explicit && (hasName || !result.items.some(i => i.garment))) delete result.name;
   // “उसका नाम क्या है” asks a name, it does not give one; a long sentence about the customer does not rename her.
   if (result.name && (/(?:^|\s)(?:क्या|कौन|किसका|किसकी|kya|kaun|what|who|is|was)(?:\s|$)/iu.test(result.name) || hasName && words.length > 5)) delete result.name;
+  if (intro && !hasName) {result.name=intro.name;result.intent='order';}
+  if (/(?:^|\s)(?:suggested|recommended|said|बताया|सुझाया)(?:\s|$)/iu.test(text)) delete result.name;
+  if (/^(?:please )?(?:save (?:the |this )?order|confirm order|(?:order|ऑर्डर|आर्डर) (?:save|सेव|सहेज)(?: (?:karo|kar do|करो|कर दो|दो))?)$/iu.test(text)) {
+    result.intent='confirm'; result.items=[]; delete result.name;
+  }
   // Money and dates need their own word in mid-fitting talk: “सब्जी वाले को बीस रुपये दो” is not the price.
   const said = (list: readonly string[]) => list.some(term => (' '+text+' ').includes(' '+normalize(term)+' '));
   if (result.price !== undefined && !said(META.price) && result.advance === undefined && !result.items.some(i => i.garment) && words.length > 3) delete result.price;
@@ -123,13 +169,6 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
     delete result.notes;
   // “लंबाई एक इंच बढ़ा दो” is a change, not a size. Writing 1 would be wrong; ask for the full value instead.
   // A number that counts something else (“पांच बजे”, “बारह नंबर”, “दो दिन”, “बीस तारीख”) is not a measurement.
-  const counted = new Set<number>();
-  const toks = foldNumbers(words);
-  toks.forEach((t, k) => { if (t.n !== undefined && /^(?:बजे|baje|नंबर|number|no|दिन|din|तारीख|तारीख़|tarikh|साल|saal|मिनट|minute|minutes|घंटे|घंटा|ghante|डिग्री|degree|लोग|log|हजार|हज़ार|hazar|बार|किलो|kilo|रुपये|रुपए|rupaye|rupees|साड़ियां|पीस|piece|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|january|february|march|april|june|july|august|september|october|november|december)$/u.test(toks[k + 1]?.t ?? '')) counted.add(t.n); });
-  if (counted.size) for (const it of result.items) for (const [k, v] of Object.entries(it.measurements)) if (v !== undefined && counted.has(v)) delete it.measurements[k as FieldKey];
-  // Centimetres: “कमर 66 सेंटीमीटर” is 26 inches. Naap keeps inches, rounded to a quarter.
-  if (/(?:^|\s)(?:सेंटीमीटर|सेमी|cm|centimeter|centimetre|centimeters|centimetres|सेंटी)(?:\s|$)/u.test(text))
-    for (const it of result.items) for (const [k, v] of Object.entries(it.measurements)) if (v !== undefined) { it.measurements[k as FieldKey] = Math.round(v / 2.54 * 4) / 4; result.warnings.push('converted-cm'); }
   // “कमर आधा इंच ढीली”: half an inch has no digit, so it is found here (one field named, a clear direction).
   const halfInch = /(?:^|\s)(?:आधा|आधी|aadha|adha|half|आधे)\s+(?:इंच|inch|inches)(?:\s|$)/u.test(text) && !result.items.some(i => Object.values(i.measurements).some(v => v !== undefined));
   const halfField = halfInch ? fieldWords().find(f => (' ' + text + ' ').includes(' ' + f.text + ' '))?.key : undefined;
@@ -152,19 +191,22 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   if ((isQuestion(raw, text) || unclearHalf && result.lastMeasurement) && hasDecision(result)) {
     proposal = structuredClone(result);
     result.items = [{ measurements: {} }]; delete result.lastMeasurement; result.warnings = [];
-    delete result.price; delete result.advance; delete result.delivery; delete result.notes;
+    delete result.price; delete result.advance; delete result.shipping; delete result.materials; delete result.delivery; delete result.notes; delete result.name; delete result.phone;
     result.intent = 'empty';
   }
   // “one left pocket for my phone” / “बाएँ जेब फोन के लिए”: a pocket request is kept as an instruction, in her words.
   else if (/(?:^|\s)(?:pocket|pockets|पॉकेट|पाकेट|जेब|jeb|zeb)(?:\s|$)/iu.test(text) && !result.items.some(i => i.requirements?.instructions?.includes(text))) {
     const it = result.items.at(-1)!;
-    it.requirements = { ...it.requirements, instructions: [it.requirements?.instructions, raw.trim().replace(/[.।]+$/u, '')].filter(Boolean).join(', ') };
+    const words=pocketNote(raw);
+    if (words) it.requirements = { ...it.requirements, instructions: [it.requirements?.instructions, words].filter(Boolean).join(', ') };
     if (result.intent === 'empty') result.intent = 'order';
   }
+  if (!proposal && result.notes && /(?:^|\s)(?:design|डिजाइन|डिज़ाइन)(?:\s|$)/u.test(text))
+    result.items.at(-1)!.design = result.notes;
   const field = result.lastMeasurement;
   const hasWrittenField = result.items.some(i => Object.keys(i.measurements).length > 0);
   const tail = ending && result.items.at(-1)?.measurements[ending.key] === undefined
-    && (namedField(raw) === ending.key || hasWrittenField || (result.items.some(i => i.garment) && !hasNumber && fieldWords().filter(f => (' '+fieldEnding+' ').includes(' '+f.text+' ')).every(f => f.key === ending.key)))
+    && (namedField(intro?.tail ?? raw) === ending.key || hasWrittenField || (result.items.some(i => i.garment) && !hasNumber && fieldWords().filter(f => (' '+fieldEnding+' ').includes(' '+f.text+' ')).every(f => f.key === ending.key)))
     ? ending : undefined;
   let next = tail ? {field:tail.key,awaiting:true} : field ? {field,awaiting:false} : undefined;
   if (result.warnings.includes('unassigned-number') && !tail) next = undefined;
@@ -173,8 +215,8 @@ export function fittingPhrase(raw: string, context: FittingContext, hasName: boo
   return {result,next:relative ? undefined : next,repeatLast,unassignedValue:relative || proposal ? undefined : unassignedValue,relative,relativeChange,proposal,measurementMentioned:!proposal && (hasNumber || hasField || hasCorrection)};
 }
 
-const hasDecision = (r: ReturnType<typeof parse>) => r.items.some(i => i.requirements || Object.keys(i.measurements).length)
-  || r.price !== undefined || r.advance !== undefined || Boolean(r.delivery);
+const hasDecision = (r: ReturnType<typeof parse>) => r.items.some(i => i.design || i.quantity || i.requirements || Object.keys(i.measurements).length)
+  || r.price !== undefined || r.advance !== undefined || r.shipping !== undefined || Boolean(r.materials?.length || r.notes || r.delivery);
 /**
  * Is this a question rather than an instruction? Question words decide; a “?” alone does not, because a tailor
  * reading the tape often says “छाती चौंतीस?” with a rising voice and means the value.
@@ -182,7 +224,8 @@ const hasDecision = (r: ReturnType<typeof parse>) => r.items.some(i => i.require
 export function isQuestion(raw: string, text: string) {
   const t = ' ' + text.trim() + ' ';
   const words = text.trim().split(/\s+/).length;
-  if (/^\s*(?:would|should|could|can|will|shall|does|did|is|are|was|how|what|why|which|whether)\s/iu.test(text)) return true;
+  if (/^\s*(?:would|should|could|can|will|shall|does|did|do you|is|are|was|how|what|why|which|whether)\s/iu.test(text)) return true;
+  if (/\s(?:or|या|whether|या फिर|অথবা)\s/u.test(t)) return true;
   if (/^\s*(?:क्या|kya)\s/u.test(text) || /\s(?:क्या|kya)\s*$/u.test(t)) return true;
   if (/\s(?:कितना|कितनी|कितने|kitna|kitni|kitne|how much|cost|खर्चा|ज़्यादा पैसे|ज्यादा पैसे|पैसे लगेंगे)\s/u.test(t)) return true;
   return /\?\s*$/.test(raw) && words > 3;
@@ -196,7 +239,7 @@ const NAME_FILLER = new Set(['जी','ji','ka','का','ki','की','ke','क
  */
 export function answerName(raw: string): string | undefined {
   if (isNoise(raw)) return;
-  const text = repairTranscript(raw).replace(/[.,!?।]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const text = normalize(raw).replace(/[.,!?।]+/gu, ' ').replace(/\s+/g, ' ').trim();
   const kept = text.split(' ').filter(w => w && !NAME_FILLER.has(w));
   if (!kept.length || kept.length > 3) return;
   if (!kept.every(w => /^[\p{L}\p{M}]+$/u.test(w))) return;

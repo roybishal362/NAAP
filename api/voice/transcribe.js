@@ -1,3 +1,4 @@
+import { recognitionLanguage } from './_languages.js';
 // Vercel: forwards one short WAV phrase to Groq Whisper large-v3. Mirrors server/voice.mjs.
 // Audio is processed in memory and never stored. Without GROQ_API_KEY this answers 503 and the app uses the browser.
 import { allowedOrigin, overBudget, rateLimited } from './_guard.js';
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
   let audio;
   try { audio = await readBody(req); } catch (e) { return res.status(e.status ?? 400).end(); }
   if (audio.length < 44 || audio.toString('ascii', 0, 4) !== 'RIFF' || audio.toString('ascii', 8, 12) !== 'WAVE') return res.status(400).end();
-  const lang = req.query?.lang === 'en' ? 'en' : 'hi';
+  const lang = recognitionLanguage(req.query?.lang);
   // Groq first; Cloudflare when Groq is missing, over our per-minute budget, rate-limited or failing.
   let groqBusy = !key || overBudget('whisper', GLOBAL_PER_MINUTE);
   let wait;
@@ -46,7 +47,7 @@ export default async function handler(req, res) {
     const form = new FormData();
     form.set('file', new Blob([audio], { type: 'audio/wav' }), 'phrase.wav');
     form.set('model', 'whisper-large-v3');
-    form.set('language', lang);
+    if (lang !== 'auto') form.set('language', lang);
     form.set('temperature', '0');
     form.set('response_format', 'verbose_json');
     // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).

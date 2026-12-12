@@ -36,8 +36,8 @@ export function StatusLine({ o, lang }: { o: Order; lang: Lang }) {
 export function Money({ o, lang }: { o: Order; lang: Lang }) {
   const t = tr(lang);
   const bal = balanceOf(o);
-  if (bal <= 0 && (o.price !== undefined || o.materials?.length)) return <span className="money paid"><span className="amt"><I n="check" s={16} /></span><span className="lbl">{t('पूरा मिला', 'Paid')}</span></span>;
-  if (o.price === undefined && !o.materials?.length) return <span className="money"><span className="amt">—</span><span className="lbl">{t('दाम नहीं', 'No price')}</span></span>;
+  if (bal <= 0 && (o.price !== undefined || o.shipping !== undefined || o.materials?.length)) return <span className="money paid"><span className="amt"><I n="check" s={16} /></span><span className="lbl">{t('पूरा मिला', 'Paid')}</span></span>;
+  if (o.price === undefined && o.shipping === undefined && !o.materials?.length) return <span className="money"><span className="amt">—</span><span className="lbl">{t('दाम नहीं', 'No price')}</span></span>;
   return <span className="money owed"><span className="amt num">{money(bal)}</span><span className="lbl">{t('बाकी', 'due')}</span></span>;
 }
 

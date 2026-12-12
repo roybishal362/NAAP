@@ -31,3 +31,20 @@ it('never swaps to the browser voice once the server voice has spoken', async ()
   await speak('फिर से बोलिए', 'hi');          // the clip keeps failing: silent, not a different voice
   assert.deepEqual(spoken.filter((x) => x.startsWith('browser:')), []);
 });
+
+it('keeps the configured voice when a cold clip misses the first response budget', async()=>{
+  const fetchClip=g.fetch; let delayed=false;
+  g.fetch=async(...args:unknown[])=>{await new Promise(resolve=>setTimeout(resolve,30));return fetchClip(...args);};
+  try {
+    assert.equal(await speak('A cold fitting question','en',{firstClipMs:2,onDelay:()=>{delayed=true;}}),'played');
+    assert.equal(delayed,true);assert.deepEqual(spoken,['server:A cold fitting question']);
+  } finally {g.fetch=fetchClip;}
+});
+it('returns an actionable failure on a cold start with no configured voice',async()=>{
+  const fetchClip=g.fetch;
+  g.fetch=async()=>new Response(null,{status:501});
+  try {
+    assert.equal(await speak('First line after starting','hi',{firstClipMs:50}),'unavailable');
+    assert.deepEqual(spoken,[]);
+  } finally {g.fetch=fetchClip;}
+});

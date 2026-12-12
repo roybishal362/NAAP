@@ -88,3 +88,19 @@ test("the shop's own words travel with the backup, cleaned like everything else"
   assert.deepEqual(b.words, { chest: { also: ['dhad', 'x'.repeat(40)], show: { hi: 'घेरा', en: undefined } } });
   assert.equal(readBackup(JSON.stringify(good)).words, undefined);
 });
+
+test('three garment groups keep their own sketch and cloth on restore', () => {
+  const clothPhotoId = 'c'.repeat(64), sketch = [[[20, 30], [140, 100]]];
+  const order = { ...good.orders[0], shipping: 49.5, advance: 0, items: [3,3,1].map((quantity,i) => ({
+    garment: 'blouse', measurements: { chest: 34 }, quantity, ...(i === 1 && { clothPhotoId, sketch }),
+  })) };
+  const b = { ...good, orders: [order], photos: [{ id: clothPhotoId, data: 'data:image/jpeg;base64,AAAA' }] };
+  const read = readBackup(JSON.stringify(b)).orders[0];
+  assert.deepEqual(read.items, order.items);
+  assert.equal(read.shipping, 49.5);
+  assert.equal(read.advance, 0);
+  assert.throws(() => readBackup(JSON.stringify({ ...b, photos: [] })), /bad-photo/);
+  for (const invalid of [{ quantity: 0 }, { quantity: 1.5 }, { sketch: [[[100000, -3]]] }]) {
+    assert.throws(() => readBackup(JSON.stringify({ ...b, orders: [{ ...order, items: [invalid] }] })), /bad-order/);
+  }
+});

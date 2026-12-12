@@ -3,9 +3,7 @@ import { designWithPhoto } from './lib/photos.ts';
 // Phone < 600: bottom bar आज · ऑर्डर · [फिटिंग] · ग्राहक · और.  Tablet 600–1199: 88 px rail.  Laptop ≥ 1200: sidebar + top bar with the omnibox.
 // Screens are history entries, so Android's back button walks back through them instead of leaving the app.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import OrderScreen from './app/OrderScreen.tsx';
 import { Onboarding } from './ui/Onboarding.tsx';
 import { saveBackup, SettingsPage, snapshot } from './ui/SettingsPage.tsx';
 import { Catalogue, DesignGallery } from './app/Catalogue.tsx';
@@ -53,6 +51,7 @@ function useMedia(q: string) {
   return m;
 }
 
+const OrderScreen=lazy(()=>import('./app/OrderScreen.tsx'));
 const Preview = lazy(() => import('./ui/Preview.tsx').then(m => ({ default: m.Preview })));
 const demoEntry = scriptedDemo && ['/app', '/app/', '/app/fitting'].includes(location.pathname);
 
@@ -107,7 +106,6 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
   const tablet = useMedia('(min-width: 600px) and (max-width: 1199px)');
   const orders = useLiveQuery(() => db.orders.toArray(), []);
   const toast = useToast();
-  const orderMic = useRef<{ start: () => void }>(null);
   const [screen, setScreen] = useState<Screen>(() => { const sc = initialScreen(); history.replaceState({ naap: sc }, '', toUrl(sc)); return sc; });
   useEffect(() => {
     const on = (e: PopStateEvent) => setScreen((e.state?.naap as Screen | undefined) ?? fromUrl(location.pathname, location.search) ?? HOME);
@@ -120,8 +118,7 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
   }, []);
   const shop: Shop = { shopName: nm(s.shopName || 'Naap', lang), tailorName: s.tailorName ? nm(s.tailorName, lang) : undefined, shopPhone: s.shopPhone, shopAddress: s.shopAddress, upiId: s.upiId, brand: s.brand };
   const fitting = (initial?: Draft, opts: { demo?: string[]; mic?: boolean } = {}) => {
-    if (opts.mic) { flushSync(() => go({ name: 'fitting', initial, key: Date.now() })); orderMic.current?.start(); }
-    else go({ name: 'fitting', initial, demo: opts.demo, key: Date.now() });
+    go({name:'fitting',initial,demo:opts.demo,key:Date.now(),autoStart:opts.mic});
   };
   const openOrder = (o: Order | number) => go({ name: 'order', id: typeof o === 'number' ? o : o.id! });
   const lookup = async (name: string) => {
@@ -134,10 +131,11 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
 
   const band = sampleShop && <div className="sample-band"><I n="eye" s={18} /><span>{t('नमूना दुकान · आपकी बही अलग रहती है', 'Sample shop · your book stays separate')}</span><a className="band-back" href="/app"><I n="chev-l" s={16} />{t('अपनी बही पर लौटें', 'Back to my book')}</a></div>;
   if (screen.name === 'fitting') return <>{band}<main className="order-workspace">
-    <OrderScreen micRef={orderMic} micDevice={s.micDevice} onDeviceChange={(micDevice) => set({ micDevice })} preferredEngine={s.voiceEngine ?? 'groq'} onEngineChange={(voiceEngine) => set({ voiceEngine })}
+    <Suspense fallback={<p className="main" role="status">{t('फिटिंग खुल रही है…','Opening fitting…')}</p>}>
+    <OrderScreen requestMic={screen.autoStart} micDevice={s.micDevice} onDeviceChange={(micDevice) => set({ micDevice })} preferredEngine={s.voiceEngine ?? 'groq'} onEngineChange={(voiceEngine) => set({ voiceEngine })}
       onSpeechLang={(speechLang) => set({ speechLang })} key={screen.key} lang={lang} studio={s} speechLang={s.speechLang} initial={screen.initial} demo={screen.demo}
       onSaved={(o) => { go({ name: 'order', id: o.id! }, true); toast({ text: t(`${nm(o.customerName, lang)} का ऑर्डर ${'NP-' + String(o.id).padStart(4, '0')} सेव हो गया`, `Saved ${o.customerName}'s order NP-${String(o.id).padStart(4, '0')}`) }); }}
-      onBack={() => (history.state?.naap?.name === 'fitting' && history.length > 1 ? history.back() : go(HOME, true))} onLookup={lookup} /></main></>;
+      onBack={() => (history.state?.naap?.name === 'fitting' && history.length > 1 ? history.back() : go(HOME, true))} onLookup={lookup} /></Suspense></main></>;
   if (screen.name === 'showroom') return <main className="main wide showroom"><div className="pagehead"><div className="titles"><h1>{shop.shopName}</h1><p>{t('डिज़ाइन देखें', 'Designs')}</p></div>
     <button className="btn btn-secondary" onClick={() => history.back()}>{t('दिखाना बंद करें', 'End view')}</button></div><DesignGallery lang={lang} customerView /></main>;
 

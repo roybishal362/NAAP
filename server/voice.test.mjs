@@ -57,7 +57,7 @@ it('posts selected Groq requests as audio, exposes availability and forwards quo
   }
 });
 
-it('speaks with Sarvam, caches each sentence, validates input and reports when the voice is missing', async () => {
+it('speaks with Sarvam, only caches fixed prompts, validates input and reports when the voice is missing', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const realFetch = globalThis.fetch;
@@ -95,7 +95,10 @@ it('speaks with Sarvam, caches each sentence, validates input and reports when t
     assert.equal(calls[0].output_audio_codec, 'mp3');
     const again = await say({ text: 'छाती 34। लिख दूँ?', lang: 'hi' });
     assert.equal(again.status, 200);
-    assert.equal(calls.length, 1, 'the second request is served from the cache');
+    assert.equal(calls.length, 2, 'fitting-specific words are synthesized without disk caching');
+    await say({text:'लिख दूँ?',lang:'hi'});
+    await say({text:'लिख दूँ?',lang:'hi'});
+    assert.equal(calls.length,3,'fixed prompts may be reused');
   } finally {
     globalThis.fetch = realFetch;
     if (originalKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = originalKey;

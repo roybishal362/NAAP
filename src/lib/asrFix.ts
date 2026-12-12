@@ -116,6 +116,17 @@ function mergeSplitNumbers(words: string[]) {
   return out;
 }
 
+// A Latin-script recognizer can insert an aspiration into an otherwise clear number ("kamar ikhtis").
+// Fold only after an explicit measurement and only when every dictionary spelling agrees on the value.
+const latinNumberKey=(w:string)=>w.replace(/([kgtjdpb])h/gu,'$1').replace(/ee|ii/gu,'i').replace(/oo|uu/gu,'u').replace(/(.)\1+/gu,'$1');
+const latinValues=new Map<string,number|null>();
+for (const [word,n] of Object.entries(WORDS)) {
+  if (!/^[a-z]+$/u.test(word)) continue;
+  const key=latinNumberKey(word);
+  latinValues.set(key,latinValues.has(key) && latinValues.get(key)!==n ? null : n);
+}
+const measureTokens=new Set(FIELDS.flatMap(f=>[f.en,f.hi,...f.syn].map(normalize)));
+
 /** Rewrites a normalized transcript so the tailoring parser sees canonical words. */
 export function repairTranscript(text: string): string {
   const input = mergeSplitNumbers(normalize(text).split(' ').filter(Boolean));
@@ -124,6 +135,10 @@ export function repairTranscript(text: string): string {
   input.forEach((raw, i) => {
     const token = raw.replace(/ः$/u, raw === 'छः' ? 'ः' : '');
     if (exact.has(token) || STOP.has(token)) { tokens.push(token); return; }
+    if (i>0 && /^[a-z]{4,}$/u.test(token) && measureTokens.has(input[i-1])) {
+      const n=latinValues.get(latinNumberKey(token));
+      if (typeof n==='number' && n>=10 && n<100) {tokens.push(String(n));return;}
+    }
     // Fuzzy field matches need a value close behind, so “कमरा” (room) in chatter stays a room.
     // The value must belong to this word: “डोरी कमर 30” has a value ahead, but it is कमर's, so डोरी stays डोरी.
     let valueAhead = false;

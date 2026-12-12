@@ -28,6 +28,21 @@ export function toLatin(s: string): string {
   return out.toLowerCase();
 }
 
+/** Roman-script reading for an English screen. The original transcript stays available verbatim. */
+export function screenSpeech(text:string,lang:'en'|'hi') {
+  return lang==='hi' ? text : text.replace(/[\u0900-\u097f]+/gu,word=>
+    toLatin(word.replace(/[०-९]/gu,d=>String(d.charCodeAt(0)-0x966)))).replace(/।/gu,'.');
+}
+export function screenName(name:string,lang:'en'|'hi') {
+  if (lang==='hi' || !/\p{Script=Devanagari}/u.test(name)) return name;
+  return screenSpeech(name,lang).replace(/(?:^| )\p{L}/gu,ch=>ch.toUpperCase());
+}
+export function replyLanguage(text:string,last:'hi'|'en') {
+  if (/\p{Script=Devanagari}/u.test(text) || /\b(?:ji|ka|ki|maap|naap|kamar|chhati|nahi|haan|lete|rahe|hai|hain)\b/iu.test(text)) return 'hi';
+  if (/\b(?:chest|waist|shoulder|length|inches|shipping|stitching|yes|no|save|done|measurements|group|piece)\b/iu.test(text)) return 'en';
+  return last;
+}
+
 /** A spelling-tolerant key: Latin, lowercase, collapse doubled letters and vowel variants. */
 export function nameKey(s: string): string {
   return toLatin(s)

@@ -80,6 +80,15 @@ export interface OrderLike extends Charges { customerName?: string; phone?: stri
 // Garments that take “की” in Hindi (प्रिया जी की कुर्ती); the rest take “का” (प्रिया जी का ब्लाउज़).
 export const FEMININE_GARMENTS = new Set(['kurti', 'salwar', 'pant', 'shirt', 'frock', 'sherwani']);
 
+export function pieceFitLines(item:Item,lang:Lang,before?:Item) {
+  return Object.entries(item.pieceMeasurements ?? {}).flatMap(([slot,fit])=>{
+    const changed=Object.entries(fit).filter(([k,v])=>before?.pieceMeasurements?.[Number(slot)]?.[k as FieldKey]!==v);
+    if (!changed.length) return [];
+    const piece=lang==='hi' ? 'पीस '+slot+' / '+(item.quantity ?? 1) : 'Piece '+slot+' of '+(item.quantity ?? 1);
+    return [piece+' · '+changed.map(([key,v])=>fieldLabel(key as FieldKey,lang)+' '+fmtNum(v!)+'″').join(', ')];
+  });
+}
+
 /** The final read-back before saving, said the way a shop helper would: one breath per garment, commas not stops. */
 export function readback(o: OrderLike, lang: Lang): string {
   const hi = lang === 'hi';
@@ -88,20 +97,21 @@ export function readback(o: OrderLike, lang: Lang): string {
   const lines: string[] = [];
   o.items.forEach((it, i) => {
     const ms = Object.entries(it.measurements).map(([k, v]) => `${fieldLabel(k as FieldKey, lang)} ${spokenNum(v as number, lang)}`);
-    const extras = [...(it.catalogueTitle ? [it.catalogueTitle] : []), ...(it.design ? [it.design] : []), ...requirementLines(it.requirements, lang), ...(it.referenceDetail ? [it.referenceDetail] : []),
+    const extras = [...pieceFitLines(it,lang), ...(it.catalogueTitle ? [it.catalogueTitle] : []), ...(it.design ? [it.design] : []), ...requirementLines(it.requirements, lang), ...(it.referenceDetail ? [it.referenceDetail] : []),
       ...(it.decisions ?? []).filter(n => n.kind === 'question').map(n => decisionLine(n,lang))];
     const garment = garmentLabel(it.garment, lang);
     const whose = i === 0 && honorific
       ? (hi ? `${honorific} ${FEMININE_GARMENTS.has(it.garment ?? '') ? 'की' : 'का'} ${garment}` : `${honorific}'s ${garment.toLowerCase()}`)
       : garment;
-    lines.push(whose + (ms.length || extras.length ? ': ' + [...extras, ...ms].join(', ') : ''));
+    lines.push(whose + ((it.quantity ?? 1) > 1 ? (hi ? `, ${it.quantity} पीस` : `, ${it.quantity} pieces`) : '') + (ms.length || extras.length ? ': ' + [...extras, ...ms].join(', ') : ''));
   });
   if (!o.items.length && honorific) lines.push(honorific);
   const money_: string[] = [];
   if (o.delivery) money_.push(hi ? `${fmtDate(o.delivery, 'hi')} को डिलीवरी` : `delivery ${fmtDate(o.delivery, 'en')}`);
   if (o.price !== undefined) money_.push(hi ? `${o.price} रुपये` : `${o.price} rupees`);
   for (const line of o.materials ?? []) money_.push(`${line.name}, ${line.quantity} ${line.unit}, ${money(materialAmount(line))}`);
-  if (o.materials?.length) money_.push((hi ? 'कुल बिल ' : 'bill total ') + money(billTotals(o).total!));
+  if (o.shipping !== undefined) money_.push((hi ? 'डिलीवरी शुल्क ' : 'shipping ') + money(o.shipping));
+  if (o.materials?.length || o.shipping !== undefined) money_.push((hi ? 'कुल बिल ' : 'bill total ') + money(billTotals(o).total!));
   if (o.advance !== undefined) money_.push(hi ? `${o.advance} एडवांस` : `${o.advance} advance`);
   if (money_.length) lines.push(money_.join(', '));
   lines.push(hi ? 'सेव कर दूँ?' : 'Shall I save it?');
@@ -118,6 +128,7 @@ export function receiptText(o: OrderLike, shop: string, orderNo: string): string
   if (o.address) L.push(o.address);
   for (const it of o.items) {
     L.push('', `*${garmentLabel(it.garment, 'hi')} / ${garmentLabel(it.garment, 'en')}*`);
+    if ((it.quantity ?? 1) > 1) L.push(`पीस / Pieces: ${it.quantity}`);
     if (it.catalogueTitle) L.push(it.catalogueTitle);
     const hindi = requirementLines(it.requirements,'hi');
     requirementLines(it.requirements,'en').forEach((line,i) => L.push(hindi[i] === line ? line : hindi[i] + ' / ' + line));
@@ -137,6 +148,7 @@ export function receiptText(o: OrderLike, shop: string, orderNo: string): string
     for (const line of o.materials) L.push(`${line.name}: ${line.quantity} ${line.unit} × ${money(line.rate)} = ${money(materialAmount(line))}`);
   }
   if (o.price !== undefined) L.push(`${o.studio || o.materials?.length ? 'सिलाई / Stitching' : 'दाम / Price'}: ${money(o.price)}`);
+  if (o.shipping !== undefined) L.push(`डिलीवरी शुल्क / Shipping: ${money(o.shipping)}`);
   const { total, balance } = billTotals(o);
   if (total !== undefined) L.push(`कुल / Total: ${money(total)}`);
   if (o.advance !== undefined) L.push(`एडवांस / Advance: ₹${o.advance}`);

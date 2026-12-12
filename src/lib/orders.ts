@@ -42,22 +42,24 @@ export function track(o: Order, today = new Date()) {
   return { seg, tone };
 }
 
+export const pieceCount = (o: Pick<Order, 'items'>) => o.items.reduce((sum, item) => sum + (item.quantity ?? 1), 0);
+
 /** "2 ब्लाउज़", "लहंगा + ब्लाउज़", "3 कुर्ती". */
 export function garmentsLine(o: Pick<Order, 'items'>, lang: Lang) {
   const counts = new Map<string, number>();
-  for (const it of o.items) counts.set(it.garment ?? '', (counts.get(it.garment ?? '') ?? 0) + 1);
+  for (const it of o.items) counts.set(it.garment ?? '', (counts.get(it.garment ?? '') ?? 0) + (it.quantity ?? 1));
   return [...counts].map(([g, n]) => (n > 1 ? n + ' ' : '') + garmentLabel(g || undefined, lang) + (n > 1 && lang === 'en' ? 's' : '')).join(' + ');
 }
 
 /** English verb for the order's garments: "your blouse is", "your 2 blouses are". */
-export const enIs = (o: Pick<Order, 'items'>) => (o.items.length > 1 ? 'are' : 'is');
+export const enIs = (o: Pick<Order, 'items'>) => (pieceCount(o) > 1 ? 'are' : 'is');
 
 /**
  * Hindi agreement with the order's garments. Several garments are plural ("आपके 2 ब्लाउज़ तैयार हैं"); one feminine
  * garment takes की ("आपकी कुर्ती तैयार है"). Customers read these words, so they must be right.
  */
 export function hiAgree(o: Pick<Order, 'items'>) {
-  const plural = o.items.length > 1, fem = !plural && FEMININE_GARMENTS.has(o.items[0]?.garment ?? '');
+  const plural = pieceCount(o) > 1, fem = !plural && FEMININE_GARMENTS.has(o.items[0]?.garment ?? '');
   const ka = plural ? 'के' : fem ? 'की' : 'का';
   return { ka, aap: 'आप' + ka,hai: plural ? 'हैं' : 'है', raha: plural ? 'रहे' : fem ? 'रही' : 'रहा' };
 }
@@ -126,7 +128,7 @@ export function readyMessage(o: Order, shop: { shopName: string; shopAddress?: s
   const L = lang === 'hi'
     ? [`*${shop.shopName}*`, `${nm(o.customerName, lang)} जी, ${hiAgree(o).aap} ${what} तैयार ${hiAgree(o).hai}।`, bal > 0 ? `बाकी: ${money(bal)}` : 'पूरा पैसा मिल गया है, धन्यवाद।',
       ...(upi ? [`UPI से दें: ${shop.upiId}`] : []), ...(shop.shopAddress ? [`दुकान: ${shop.shopAddress}`] : []), `ऑर्डर ${orderNo(o)}`]
-    : [`*${shop.shopName}*`, `${nm(o.customerName, lang)}, your ${what.toLowerCase()} ${o.items.length > 1 ? 'are' : 'is'} ready.`, bal > 0 ? `Balance: ${money(bal)}` : 'Fully paid, thank you.',
+    : [`*${shop.shopName}*`, `${nm(o.customerName, lang)}, your ${what.toLowerCase()} ${enIs(o)} ready.`, bal > 0 ? `Balance: ${money(bal)}` : 'Fully paid, thank you.',
       ...(upi ? [`Pay by UPI: ${shop.upiId}`] : []), ...(shop.shopAddress ? [`Shop: ${shop.shopAddress}`] : []), `Order ${orderNo(o)}`];
   return L.join('\n');
 }

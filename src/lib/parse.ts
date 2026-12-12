@@ -1,3 +1,5 @@
+import { materialAt } from './materialSpeech.ts';
+import { needsOrderTotal, type Material } from './billing.ts';
 import { spokenChoices, type Requirements } from './requirements.ts';
 import { foldNumbers, joinPhone, type Tok } from './numbers.ts';
 import {
@@ -7,16 +9,30 @@ import {
 import { getMyWords, myAlso, myWordsVersion } from './words.ts';
 
 export type Measurements = Partial<Record<FieldKey, number>>;
-export interface Item { decisions?: import('./decisions.ts').GarmentDecision[]; referencePhotoId?: string; referenceDetail?: string; garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
+export interface Item {
+  quantity?: number;
+  pieceMeasurements?: Record<number,Measurements>;
+  clothPhotoId?: string;
+  piecePhotos?: import('./piecePhotos.ts').PiecePhoto[];
+  groupId?: string;
+  sketch?: number[][][];
+  decisions?: import('./decisions.ts').GarmentDecision[]; referencePhotoId?: string; referenceDetail?: string; garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
 export type Intent = 'order' | 'confirm' | 'deny' | 'finish' | 'lookup' | 'remove' | 'empty';
 
 export interface ParseResult {
+  unitQuote?:{count:number;rate:number;total:number};
+  workGroupId?:string;
+  workPiece?:number;
+  batchPlan?: import('./batchPlan.ts').BatchPlan;
+  batchLang?: import('./format.ts').Lang;
   intent: Intent;
   name?: string;
   phone?: string;
   items: Item[];
   price?: number;
   advance?: number;
+  shipping?: number;
+  materials?: Material[];
   delivery?: string; // ISO yyyy-mm-dd
   notes?: string;
   removals: FieldKey[];
@@ -43,6 +59,7 @@ export function normalize(text: string): string {
     .replace(/(\d+)\s+(1\/2|1\/4|3\/4)(?![/\d])/g, (_, n, f) => String(Number(n)+({'1/2':.5,'1/4':.25,'3/4':.75} as Record<string,number>)[f]))
     .replace(/़/g, '')          // nukta
     .replace(/ँ/g, 'ं')    // chandrabindu → anusvara
+    .replace(/(\d)(?=cm\b|mm\b|inches\b|inch\b|सेमी|इंच)/giu, '$1 ')
     .replace(/₹\s*/g, ' ')
     .replace(/(\d),(\d{3})/g, '$1$2') // 1,200 → 1200
     .replace(/(\d)\.(\d)/g, '$1§$2')  // protect decimals
@@ -61,7 +78,7 @@ const MONTHS: string[][] = [
   ['october', 'oct', 'अक्टूबर', 'अक्तूबर'], ['november', 'nov', 'नवंबर', 'नवम्बर'], ['december', 'dec', 'दिसंबर', 'दिसम्बर', 'disambar'],
 ];
 
-type SpanKind = 'requestNote' | 'requirement' | 'field' | 'garment' | 'price' | 'advance' | 'delivery' | 'phonekw' | 'namekw' | 'note' | 'rupee'
+type SpanKind = 'material' | 'quantity' | 'shipping' | 'noAdvance' | 'requestNote' | 'requirement' | 'field' | 'garment' | 'price' | 'advance' | 'delivery' | 'phonekw' | 'namekw' | 'note' | 'rupee'
   | 'weekday' | 'relday' | 'nextweek' | 'tareekh' | 'month' | 'confirm' | 'deny' | 'finish' | 'remove' | 'lookup' | 'correction' | 'filler';
 interface Phrase { words: string[]; kind: SpanKind; value: string }
 
@@ -89,7 +106,13 @@ function buildPhrases(): Phrase[] {
   FIELDS.forEach((f) => push(f.syn, 'field', f.key));
   // This shop's own words win over the general list when both claim a word.
   for (const [key, words] of myAlso()) push(words, 'field', key);
-  GARMENTS.forEach((g) => push(g.syn, 'garment', g.key));
+  GARMENTS.forEach((g) => {
+    push(g.syn, 'garment', g.key);
+    push([g.key === 'sherwani' ? 'sherwanis' : g.key + 's'], 'garment', g.key);
+  });
+  push(['no advance','without advance','advance nahi','advance nahin','advance nahi liya','no deposit','zero advance','कोई एडवांस नहीं','एडवांस नहीं','बिना एडवांस','अग्रिम नहीं','অগ্রিম নেই'], 'noAdvance');
+  push(META.shipping, 'shipping');
+  push(['quantity','piece count','pieces','piece','pcs','पीस','नग','मात्रा','সংখ্যা'], 'quantity');
   push(META.price, 'price'); push(META.advance, 'advance'); push(META.delivery, 'delivery');
   push(META.phone, 'phonekw'); push(META.name, 'namekw'); push(META.note, 'note'); push(META.rupee, 'rupee');
   Object.entries(WEEKDAYS).forEach(([w, d]) => push([w], 'weekday', String(d)));
@@ -108,12 +131,17 @@ function buildPhrases(): Phrase[] {
 let phraseCache: Phrase[] | undefined; let phraseVersion = -1;
 const phrases = () => { if (!phraseCache || phraseVersion !== myWordsVersion()) { phraseCache = buildPhrases(); phraseVersion = myWordsVersion(); } return phraseCache; };
 
-interface Span { kind: SpanKind | 'number' | 'phone' | 'word'; value: string; n?: number; weak?: boolean; requestKey?: keyof Requirements; i: number; /** the words as spoken */ raw?: string }
+interface Span { material?: Material; kind: SpanKind | 'number' | 'phone' | 'word'; value: string; n?: number; weak?: boolean; requestKey?: keyof Requirements; i: number; /** the words as spoken */ raw?: string }
 
 function spanify(toks: Tok[]): Span[] {
   const spans: Span[] = [];
   let i = 0;
   while (i < toks.length) {
+    const material = materialAt(toks,i);
+    if (material) {
+      spans.push({kind:'material',value:'',i,material:material.line});
+      i = material.end; continue;
+    }
     const tk = toks[i];
     if (tk.n !== undefined) { spans.push({ kind: 'number', value: tk.t, n: tk.n, weak: tk.weak, i }); i++; continue; }
     if (tk.t.startsWith('ph:')) { spans.push({ kind: 'phone', value: tk.t.slice(3), i }); i++; continue; }
@@ -134,7 +162,9 @@ function spanify(toks: Tok[]): Span[] {
   return spans;
 }
 
-const STOP_KINDS = new Set(['requestNote', 'requirement', 'field', 'garment', 'price', 'advance', 'delivery', 'phonekw', 'namekw', 'note', 'weekday', 'relday', 'nextweek', 'month', 'confirm', 'deny', 'finish', 'remove', 'lookup', 'correction']);
+const STOP_KINDS = new Set(['material','quantity','noAdvance','shipping','requestNote', 'requirement', 'field', 'garment', 'price', 'advance', 'delivery', 'phonekw', 'namekw', 'note', 'weekday', 'relday', 'nextweek', 'month', 'confirm', 'deny', 'finish', 'remove', 'lookup', 'correction']);
+const countedUnit=/^(?:बजे|baje|नंबर|number|no|दिन|din|तारीख|तारीख़|tarikh|साल|saal|मिनट|minute|minutes|घंटे|घंटा|ghante|डिग्री|degree|लोग|log|हजार|हज़ार|hazar|बार|किलो|kilo|रुपये|रुपए|rupaye|rupees|साड़ियां|पीस|piece|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|january|february|march|april|june|july|august|september|october|november|december)$/u;
+const centimetres=/^(?:cm|centimet(?:er|re)s?|सेंटीमीटर|सेंटी|सेमी)$/iu;
 const correctionFillers = new Set(['it','s','its','is','make','that','now','ab','thi','tha','थी','था','अब','यह','ये','तो','रखो','करो']);
 
 // Match style phrases before folding numbers: “three-quarter sleeves” describes a cut.
@@ -265,6 +295,21 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
   for (let k = 0; k < spans.length; k++) {
     const s = spans[k];
     switch (s.kind) {
+      case 'material':
+        if (s.material) (res.materials ??= []).push(s.material);
+        else res.warnings.push('incomplete-material');
+        break;
+      case 'noAdvance': res.advance = 0; break;
+      case 'quantity': {
+        // “3 pieces” belongs to the current garment; “quantity 3” is the other common order.
+        const prev = spans[k-1];
+        const v = prev?.kind === 'number' && !used.has(k-1) ? k-1 : nextNumber(k);
+        const count = v >= 0 ? spans[v].n : undefined;
+        if (count !== undefined && Number.isInteger(count) && count > 0 && count <= 999) {
+          used.add(v); current.quantity = count;
+        }
+        break;
+      }
       case 'requestNote': {
         const instructions = [current.requirements?.instructions, s.value].filter(Boolean).join(', ');
         current.requirements = { ...current.requirements, instructions };
@@ -283,6 +328,11 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
           delete res.lastMeasurement;
         }
         else current.garment = s.value;
+        const count = spans[k-1];
+        if (count?.kind === 'number' && !used.has(k-1) && (k === 1 || ['word','filler','garment'].includes(spans[k-2].kind)) &&
+          Number.isInteger(count.n) && count.n! > 0 && count.n! <= 999) {
+          current.quantity = count.n; used.add(k-1);
+        }
         break;
       }
       case 'field': {
@@ -293,7 +343,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
           // A speaker can revise one number and continue with the next field in the same breath.
           let cursor = Math.max(k,v) + 1;
           const skipFillers = () => {
-            while (cursor < spans.length && (spans[cursor].kind === 'filler' || correctionFillers.has(spans[cursor].value))) cursor++;
+            while (cursor < spans.length && (spans[cursor].kind === 'filler' || correctionFillers.has(spans[cursor].value) || centimetres.test(spans[cursor].value))) cursor++;
           };
           skipFillers();
           while (spans[cursor]?.kind === 'deny' || spans[cursor]?.kind === 'correction') {
@@ -310,7 +360,12 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
             break;
           }
           used.add(v);
-          const val = spans[v].n!;
+          const unit=spans[v+1]?.raw ?? spans[v+1]?.value ?? '';
+          if (countedUnit.test(unit)) break;
+          const before=spans[v-1]?.raw ?? spans[v-1]?.value ?? '';
+          const metric=centimetres.test(unit) || v>k+1 && centimetres.test(before);
+          const val=metric ? Math.round(spans[v].n! / 2.54 * 4) / 4 : spans[v].n!;
+          if (metric) res.warnings.push('converted-cm');
           current.measurements[key] = val;
           res.lastMeasurement = key;
           const [lo, hi] = RANGES[key];
@@ -318,7 +373,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
         }
         break;
       }
-      case 'price': case 'advance': {
+      case 'shipping': case 'price': case 'advance': {
         const v = numberFor(k, false);
         if (v >= 0) { used.add(v); res[s.kind] = spans[v].n!; }
         break;
@@ -328,7 +383,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
         if (v >= 0 && res.price === undefined) {
           // "200 rupaye advance" is handled by the advance keyword; only take it as price if no advance word follows.
           const nxt = spans[k + 1];
-          if (!nxt || nxt.kind !== 'advance') { used.add(v); res.price = spans[v].n!; }
+          if (!nxt || !['advance','shipping'].includes(nxt.kind)) { used.add(v); res.price = spans[v].n!; }
         }
         break;
       }
@@ -409,10 +464,15 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
   }
 
   // Drop empty trailing items; merge a garment-less first item into the next one.
-  res.items = res.items.filter((it, idx) => it.garment || it.requirements || Object.keys(it.measurements).length || idx === 0);
+  res.items = res.items.filter((it, idx) => it.garment || it.quantity || it.requirements || Object.keys(it.measurements).length || idx === 0);
   if (!res.items[0].garment && !res.items[0].requirements && !Object.keys(res.items[0].measurements).length && res.items.length > 1) res.items.shift();
 
-  const hasData = res.items.some((it) => it.garment || it.requirements || Object.keys(it.measurements).length) || res.name || res.phone || res.price !== undefined || res.advance !== undefined || res.delivery || res.notes;
+  if ((res.price!==undefined || res.advance!==undefined || res.shipping!==undefined) && needsOrderTotal(text)) {
+    delete res.price; delete res.advance; delete res.shipping;
+    res.warnings.push('order-total-needed');
+  }
+
+  const hasData = res.items.some((it) => it.garment || it.quantity || it.requirements || Object.keys(it.measurements).length) || res.materials?.length || res.shipping !== undefined || res.name || res.phone || res.price !== undefined || res.advance !== undefined || res.delivery || res.notes;
   if (spans.some((s, i) => s.kind === 'number' && !s.weak && !used.has(i))) res.warnings.push('unassigned-number');
   if (!hasData && !sawField) res.intent = meaningful.some((s) => s.kind === 'deny') ? 'deny' : 'empty';
   return res;

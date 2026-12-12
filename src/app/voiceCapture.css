@@ -120,3 +120,15 @@
 }
 @keyframes ls-land { 0% { background: #efe2c4; } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .live-slip dl > div[data-new] { animation: none; } }
+
+.fit-history-choice {display:grid;gap:6px;margin-block:10px;}
+.fit-history-choice button {text-align:start;padding:10px 12px;min-height:44px;border:1px solid currentColor;border-radius:5px;}
+.voice-transcript details[open] {margin-block-end:6px;}
+
+@media (max-width:600px) {
+  .voice-transcript {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:3px 10px;padding:7px 0;}
+  .voice-transcript .voice-transcript-title {font-size:13px;}
+  .voice-transcript > p {margin:0;font-size:16px;line-height:1.35;}
+  .voice-transcript > details,.voice-transcript > div[role=status],.voice-transcript > p[role=status] {grid-column:1/-1;}
+  .voice-transcript summary {width:fit-content;font-size:13px;}
+}

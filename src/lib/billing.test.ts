@@ -16,6 +16,14 @@ describe('itemized bills', () => {
     assert.equal(billTotals({ ...bill, payments:[{ amount:300 }, { amount:-100 }] }).balance, 520);
     assert.equal(billTotals({ ...bill, payments:[{ amount:0.1 }, { amount:0.2 }] }).paid, 200.3);
   });
+  it('charges shipping once for a whole order and retains an explicit zero advance', () => {
+    const value = { items: [{ garment: 'blouse', quantity: 3, measurements: {} }], price: 1200, shipping: 50.25, materials: [lining], advance: 0 };
+    assert.deepEqual(billTotals(value), { materialCost: 313.75, total: 1564, paid: 0, balance: 1564 });
+    const receipt = receiptText(value, 'Naap', '17');
+    for (const part of ['Pieces: 3', 'Shipping: ₹50.25', 'Advance: ₹0', 'Balance: ₹1,564']) assert.ok(receipt.includes(part));
+    assert.equal(billTotals({ shipping: 80 }).balance, 80);
+    assert.equal(billTotals({ shipping: 0 }).total, 0);
+  });
   it('rounds each material to paise and supports a materials-only order', () => {
     const small = { ...lining, quantity:0.125, rate:10.52 };
     assert.equal(materialAmount(small),1.32);

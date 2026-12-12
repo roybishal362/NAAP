@@ -113,7 +113,7 @@ export function Landing() {
     <header className="lp-head"><div className="lp-wrap lp-bar">
       <a href="/" aria-label="Naap"><Logo size={35} word/></a>
       <nav aria-label={t('पेज','Page')}><a href="#how">{t('फिटिंग','The fitting')}</a><a href="#features">{t('दुकान','The shop')}</a><a href="#trust">{t('गोपनीयता','Privacy')}</a></nav>
-      <div className="lp-lang" role="group" aria-label="भाषा / Language">{(['hi','en'] as const).map(l=><button key={l} aria-pressed={l===lang} onClick={()=>set({lang:l,...(!settings.onboarded && {speechLang:l==='hi'?'hi-IN':'en-IN'})})}>{l==='hi'?'हिं':'EN'}</button>)}</div>
+      <div className="lp-lang" role="group" aria-label="भाषा / Language">{(['hi','en'] as const).map(l=><button key={l} aria-pressed={l===lang} onClick={()=>set({lang:l})}>{l==='hi'?'हिं':'EN'}</button>)}</div>
       <a className="lp-top-action" href="/app">{t('मेरी बही खोलें','Open my book')} <I n="chev-r" s={16}/></a>
     </div></header>
     <main id="main">

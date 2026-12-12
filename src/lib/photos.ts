@@ -20,10 +20,13 @@ export async function readPhoto(file: File) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export async function storePhoto(data: string) {
+export async function photoId(data: string) {
   if (data.length > 3_000_000) throw new Error('Photo too large');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
-  const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+export async function storePhoto(data: string, knownId?: string) {
+  const id=knownId ?? await photoId(data);
   await db.photos.put({ id, data });
   return id;
 }

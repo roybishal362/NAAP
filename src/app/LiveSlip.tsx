@@ -1,6 +1,7 @@
 // The slip as it is being written: on a laptop the fitting's right-hand column shows the order exactly as the
 // cutter will read it, filling in while the tailor speaks. Nothing here is editable; tapping a value on the
 // drawing or a cell on the board is how values change.
+import { billTotals, money } from '../lib/billing.ts';
 import type { Draft } from '../lib/draft.ts';
 import { fieldLabel, fmtDate, fmtNum, garmentFields, garmentLabel, type Lang } from '../lib/format.ts';
 import type { FieldKey } from '../lib/vocab.ts';
@@ -19,7 +20,7 @@ export function LiveSlip({ draft, lang, landed }: { draft: Draft; lang: Lang; la
       const idx = draft.items.indexOf(it);
       const keys = [...new Set([...garmentFields(it.garment), ...(Object.keys(it.measurements) as FieldKey[])])];
       return <div className="ls-item" key={idx} data-active={idx === draft.active || undefined}>
-        <h3><GarmentThumb garment={it.garment} size={26} />{garmentLabel(it.garment, lang)}<small>{hi ? 'इंच' : 'inches'}</small></h3>
+        <h3><GarmentThumb garment={it.garment} size={26} />{garmentLabel(it.garment, lang)}{(it.quantity ?? 1) > 1 && ` × ${it.quantity}`}<small>{hi ? 'इंच' : 'inches'}</small></h3>
         <dl>{keys.map((k) => {
           const v = it.measurements[k];
           return <div key={k} data-empty={v === undefined || undefined} data-new={landed === idx + '.' + k || undefined}>
@@ -27,8 +28,10 @@ export function LiveSlip({ draft, lang, landed }: { draft: Draft; lang: Lang; la
         })}</dl>
       </div>;
     })}
-    {(draft.price !== undefined || draft.advance !== undefined) && <div className="ls-money">
+    {(billTotals(draft).total !== undefined || draft.advance !== undefined) && <div className="ls-money">
       {draft.price !== undefined && <span>{hi ? 'सिलाई' : 'Stitching'} <b>₹{draft.price}</b></span>}
+      {draft.shipping !== undefined && <span>{hi ? 'डिलीवरी शुल्क' : 'Shipping'} <b>{money(draft.shipping)}</b></span>}
+      {(draft.materials?.length || draft.shipping !== undefined) ? <span>{hi ? 'कुल' : 'Total'} <b>{money(billTotals(draft).total ?? 0)}</b></span> : null}
       {draft.advance !== undefined && <span>{hi ? 'एडवांस' : 'Advance'} <b>₹{draft.advance}</b></span>}
     </div>}
   </section>;

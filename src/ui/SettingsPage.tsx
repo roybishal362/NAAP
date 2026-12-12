@@ -1,3 +1,4 @@
+import { piecePhotos } from '../lib/piecePhotos.ts';
 // Settings: the shop (name, phone, address, UPI ID, its own colour), language, backup/restore and where data goes.
 import { useRef, useState } from 'react';
 import { backupSummary, readBackup, type Backup } from '../lib/backup.ts';
@@ -19,7 +20,7 @@ let beforeRestore: Snapshot | undefined;   // survives moving between screens, s
 export async function snapshot(s: Settings): Promise<Snapshot> {
   return db.transaction('r', [db.photos, db.designs, db.customers, db.orders], async () => {
     const orders = await db.orders.toArray();
-    const ids = [...new Set(orders.flatMap(o => o.items.flatMap(item => item.referencePhotoId ? [item.referencePhotoId] : [])))];
+    const ids = [...new Set(orders.flatMap(o => o.items.flatMap(item => [item.referencePhotoId, ...piecePhotos(item).map(p=>p.id)].filter((id): id is string => !!id))))];
     const found = await db.photos.bulkGet(ids);
     const photos = found.map(p => { if (!p) throw new Error('Missing reference photo'); return p; });
     const words = getMyWords();
@@ -54,8 +55,8 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
     if (r !== 'cancelled') { set({ lastBackupAt: Date.now() }); setMsg({ ok: true, text: t('बैकअप बन गया। इसे फ़ोन के बाहर भी रखें (WhatsApp पर खुद को, या Drive में)।', 'Backup made. Keep a copy off this phone too (WhatsApp it to yourself, or Drive).') }); }
   };
   const replaceAll = async (b: Backup) => {
-    await db.transaction('rw', [db.photos, db.customers, db.orders, db.designs], async () => {
-      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear(), db.photos.clear()]);
+    await db.transaction('rw', [db.photos, db.customers, db.orders, db.designs, db.clips], async () => {
+      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear(), db.photos.clear(), db.clips.clear()]);
       if (b.photos?.length) await db.photos.bulkAdd(b.photos);
       await db.customers.bulkAdd(b.customers); await db.orders.bulkAdd(b.orders); await db.designs.bulkAdd(b.designs);
     });
@@ -124,7 +125,8 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
         <MyWordsCard lang={lang} />
         <section className="card card-pad stack">
           <h2 className="t-section">{t('बैकअप', 'Backup')}</h2>
-          <p className={'t-meta' + (days === undefined || days >= 7 ? ' due-t' : '')}>{days === undefined ? t('अभी तक कोई बैकअप नहीं बना। फ़ोन खोया तो बही भी जाएगी।', 'No backup yet. If the phone is lost, the book goes with it.') : t(`आखिरी बैकअप ${relTime(s.lastBackupAt!, 'hi')}`, `Last backup ${relTime(s.lastBackupAt!, 'en')}`)}</p>
+          <p className="t-meta">{t('फिटिंग की आवाज़ केवल इसी डिवाइस पर रहती है। बैकअप वापस लाने पर मौजूदा रिकॉर्डिंग हट जाती हैं।','Fitting audio stays on this device. Restoring a backup removes existing audio notes.')}</p>
+      <p className={'t-meta' + (days === undefined || days >= 7 ? ' due-t' : '')}>{days === undefined ? t('अभी तक कोई बैकअप नहीं बना। फ़ोन खोया तो बही भी जाएगी।', 'No backup yet. If the phone is lost, the book goes with it.') : t(`आखिरी बैकअप ${relTime(s.lastBackupAt!, 'hi')}`, `Last backup ${relTime(s.lastBackupAt!, 'en')}`)}</p>
           <button className="btn btn-primary" onClick={() => void backup()}><I n="box" s={20} />{t('बैकअप बनाओ (WhatsApp / Drive)', 'Make a backup (WhatsApp / Drive)')}</button>
           <button className="btn btn-secondary" onClick={() => input.current?.click()}><I n="history" s={20} />{t('बैकअप से वापस लाओ', 'Restore from a backup')}</button>
           <input ref={input} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f); }} />

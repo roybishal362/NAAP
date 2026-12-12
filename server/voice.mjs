@@ -1,3 +1,4 @@
+import { recognitionLanguage } from '../api/voice/_languages.js';
 import express from 'express';
 import { answerChat } from '../api/ai/chat.js';
 import { whisperReading } from '../api/voice/transcribe.js';
@@ -161,7 +162,7 @@ voiceApi.use(localOnly);
 aiApi.use(localOnly);
 // The shared limiter in api/voice/_guard.js: 12 questions a minute per address, as on Vercel.
 aiApi.post('/chat', (req,res) => rateLimited(req, 12) ? res.status(429).json({error:'Too many requests'}) : answerChat(req, res, key || undefined));
-voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key) || cloudflareConfigured(cfEnv()),voice:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
+voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key) || cloudflareConfigured(cfEnv()),voice:true,incrementalCaptions:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
 voiceApi.get('/status', async (_req,res) => {
   voiceWarm();   // start the free voice too, so Naap's first sentence is not slowed by start-up
   try { await local.ready(); res.json({local:true}); } catch { res.json({local:false}); }
@@ -171,10 +172,15 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
   const audio = req.body;
   if (!Buffer.isBuffer(audio) || audio.length < 44 || audio.toString('ascii',0,4) !== 'RIFF'
     || audio.toString('ascii',8,12) !== 'WAVE') return res.sendStatus(400);
-  const lang = req.query.lang === 'en' ? 'en' : 'hi';
+  const lang = recognitionLanguage(req.query.lang);
   try {
     if (req.path === '/caption') {
       if (!hasCaptions(lang) || audio.length > 192044) return res.sendStatus(422);
+      if (req.query.stream !== undefined) {
+        const {stream,seq}=req.query;
+        if (typeof stream!=='string' || !/^[a-zA-Z0-9-]{12,72}$/.test(stream) || typeof seq!=='string' || !/^\d{1,2}$/.test(seq)) return res.sendStatus(400);
+        return res.json({text:await captions.request({audio:audio.toString('base64'),lang,stream,seq:Number(seq)},5000)});
+      }
       return res.json({text:await captions.transcribe(audio,lang)});
     }
     if (req.query.engine === 'groq') {
@@ -187,7 +193,7 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
         try {
           const form = new FormData();
           form.set('file',new Blob([audio],{type:'audio/wav'}),'phrase.wav');
-          form.set('model','whisper-large-v3'); form.set('language',lang);
+          form.set('model','whisper-large-v3'); if (lang !== 'auto') form.set('language',lang);
           form.set('temperature','0'); form.set('response_format','verbose_json');
           // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
           const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
@@ -211,7 +217,7 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
 
 /* ------------------------------------------------------------------ Naap's voice
    Natural speech, free by default: Microsoft Edge neural voices through edge-tts (no key, no account).
-   If SARVAM_API_KEY is ever set, Sarvam Bulbul is used instead. Every sentence is cached on disk,
+   If SARVAM_API_KEY is ever set, Sarvam Bulbul is used instead. Only fixed interface prompts are cached on disk,
    so repeated lines ("लिख दूँ?") play instantly and are fetched only once.
    When neither works this answers 503 and the app uses the browser's own voice. */
 export const FREE_VOICES = {
@@ -224,6 +230,8 @@ const ONE_VOICE = 'en-US-EmmaMultilingualNeural';
 const DEFAULT_VOICE = { hi: ONE_VOICE, en: ONE_VOICE, bn: 'bn-IN-TanishaaNeural' };
 const RATES = new Set(['-10%', '+0%', '+5%', '+10%', '+15%']);
 const LANG = { hi:'hi-IN', en:'en-IN', bn:'bn-IN' };
+const fixedVoicePrompts=new Set(['Saved','सेव हो गया','Add these details?','लिख दूँ?','Whose order is this?','किसका ऑर्डर है?',
+  'Which one should I change?','कौन सा नाप बदलूँ?','Okay, tell me what to change','ठीक है, बताइए क्या बदलना है']);
 const cacheDir = process.env.NAAP_VOICE_CACHE || file('../.voice-cache');
 const inflight = new Map();
 const speakJson = express.json({limit:'8kb'});
@@ -273,11 +281,12 @@ voiceApi.post('/speak', speakJson, async (req,res) => {
   const id = createHash('sha256').update([apiKey ? 'sarvam' : 'edge', apiKey ? 'bulbul:v4-flash' : voice, rate, lang, text].join('|')).digest('hex').slice(0,40);
   const path = cacheDir + '/' + id + '.mp3';
   res.set('Cache-Control','no-store');
-  try { if (statSync(path).size > 0) return res.type('audio/mpeg').send(readFileSync(path)); } catch { /* not cached yet */ }
+  const cacheable=fixedVoicePrompts.has(text);
+  try { if (cacheable && statSync(path).size > 0) return res.type('audio/mpeg').send(readFileSync(path)); } catch { /* not cached yet */ }
   try {
     if (!inflight.has(id)) inflight.set(id, (apiKey ? sarvamVoice(text, lang, apiKey) : edgeVoice(text, voice, rate)).finally(() => inflight.delete(id)));
     const audio = await inflight.get(id);
-    try { mkdirSync(cacheDir,{recursive:true}); writeFileSync(path + '.tmp', audio); renameSync(path + '.tmp', path); } catch { /* cache is optional */ }
+    if (cacheable) try { mkdirSync(cacheDir,{recursive:true}); writeFileSync(path + '.tmp', audio); renameSync(path + '.tmp', path); } catch { /* cache is optional */ }
     res.type('audio/mpeg').send(audio);
   } catch (e) {
     res.status(e.status === 429 ? 429 : 503).json({error:'Natural voice unavailable'});

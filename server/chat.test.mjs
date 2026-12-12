@@ -93,3 +93,25 @@ it('fitting verification passes only the utterance and allowed field keys, and r
     resetRateLimits();
   }
 });
+
+it('specialists see a single utterance and independently return exact evidence when another specialist fails', async () => {
+  const {reviewWork} = await import('../api/ai/_workReview.js');
+  resetRateLimits();
+  const original=globalThis.fetch;
+  const seen=[];
+  try {
+    const text='Keep the seam inside. Shipping 75.';
+    globalThis.fetch=async (_url,init)=>{
+      const {messages}=JSON.parse(init.body);
+      seen.push(JSON.parse(messages[1].content));
+      if (messages[0].content.includes('absolute body measurements')) return new Response('',{status:503});
+      const design=messages[0].content.includes('garment construction');
+      const rows=design?[{quote:'Keep the seam inside'},{quote:'made up'}]:[{field:'shipping',quote:'Shipping 75',valueWords:'75'}];
+      return Response.json({choices:[{message:{content:JSON.stringify({rows})}}]});
+    };
+    const rows=await reviewWork(text,['chest'],'fixture');
+    assert.equal(seen.length,3);
+    assert.ok(seen.every(s=>s.transcript===text));
+    assert.deepEqual(rows,[{role:'design',quote:'Keep the seam inside'},{role:'billing',quote:'Shipping 75',field:'shipping',valueWords:'75'}]);
+  } finally {globalThis.fetch=original;resetRateLimits();}
+});

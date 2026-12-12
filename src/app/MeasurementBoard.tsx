@@ -55,7 +55,7 @@ export function MeasurementBoard({update,draft,lang,landed,previous,flagged,unch
       <p>{[draft.customerName,item.garment && garmentLabel(item.garment,lang),hi?'इंच':'Inches'].filter(Boolean).join(' · ')}</p></div>
       <button type="button" className="measure-add" aria-label={hi?'नाप जोड़ें':'Add measurement'} onClick={()=>setPicker('all')}><Icon name="plus" size={16}/>{hi?'नाप जोड़ें':'Add field'}</button></header>
     {draft.items.length>1 && <div className="measure-tabs">{draft.items.map((it,i)=><button type="button" key={i}
-      aria-pressed={draft.active===i} onClick={()=>onItem(i)}>{garmentLabel(it.garment,lang)} · {Object.keys(it.measurements).length}</button>)}</div>}
+      aria-pressed={draft.active===i} onClick={()=>onItem(i)}>{garmentLabel(it.garment,lang)}{it.catalogueTitle ? ' · '+it.catalogueTitle.split(' · ')[0] : ' · '+(i+1)}{(it.quantity ?? 1)>1 && ' × '+it.quantity}</button>)}</div>}
     {item.garment && <div className="sheet-switch" role="group" aria-label={hi?'कपड़े का दृश्य':'Garment view'}>
       <button type="button" aria-pressed={!photoView} onClick={()=>setPhotoView(false)}>{hi?'नाप का चित्र':'Drawing'}</button>
       <button type="button" aria-pressed={photoView} onClick={()=>setPhotoView(true)}>{hi?'संदर्भ फ़ोटो':'Reference photo'}</button></div>}

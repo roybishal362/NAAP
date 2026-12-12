@@ -8,27 +8,28 @@ export const SAMPLE_SHOP = {
   shopPhone: '98••• ••417',
 };
 
-export interface Settings extends Studio { upiId?: string; brand?: string; lastBackupAt?: number; voiceEngine?: 'local'|'groq'; micDevice?:string; lang: Lang; speechLang: string; onboarded: boolean }
+export interface Settings extends Studio { upiId?: string; brand?: string; lastBackupAt?: number; voiceEngine?: 'local'|'groq'; micDevice?:string; lang: Lang; speechLang: string; speakingPreferenceVersion?: 1; onboarded: boolean }
 const KEY = storageKey('naap.settings.v1', 'settings');
 const sampleLang = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'hi';
 const DEFAULTS: Settings = sampleShop
-  ? { ...SAMPLE_SHOP[sampleLang], shopPhone:SAMPLE_SHOP.shopPhone, lang:sampleLang, speechLang: sampleLang === 'en' ? 'en-IN' : 'hi-IN', onboarded:true }
-  : { shopName:'', lang:'hi', speechLang:'hi-IN', onboarded:false };
+  ? { ...SAMPLE_SHOP[sampleLang], shopPhone:SAMPLE_SHOP.shopPhone, lang:sampleLang, speechLang:'auto', onboarded:true }
+  : { shopName:'', lang:'hi', speechLang:'auto', onboarded:false };
 
-export const SPEECH_LANGS = [
-  { code: 'hi-IN', label: 'हिंदी / Hinglish' },
-  { code: 'en-IN', label: 'English (India)' },
-];
+export { speechLocales as SPEECH_LANGS } from '../../api/voice/_languages.js';
 
-function load(): Settings {
+export function readSettings(): Settings {
   try {
     // Older versions also stored a textile theme; those keys are simply ignored now.
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
-  } catch { return DEFAULTS; }
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const settings = { ...DEFAULTS, ...saved };
+    // Older onboarding stored the screen choice as the microphone language.
+    if (!saved.speakingPreferenceVersion && saved.speechLang === saved.lang+'-IN') settings.speechLang='auto';
+    return { ...settings, speakingPreferenceVersion:1 };
+  } catch { return { ...DEFAULTS, speakingPreferenceVersion:1 }; }
 }
 
 export function useSettings(): [Settings, (p: Partial<Settings>) => void] {
-  const [s, setS] = useState<Settings>(load);
+  const [s, setS] = useState<Settings>(readSettings);
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(s)); }, [s]);
   return [s, (p) => setS((prev) => ({ ...prev, ...p }))];
 }

@@ -7,7 +7,9 @@ import { setStatus, STAGES, type Status } from '../lib/history.ts';
 import { balanceOf, dueText, garmentsLine, isLate, lateDays, orderNo, shopDay } from '../lib/orders.ts';
 import { billTotals } from '../lib/billing.ts';
 import { garmentLabel } from '../lib/format.ts';
-import { bookedOn, localDay } from '../lib/schedule.ts';
+import { OrderCalendar } from './OrderCalendar.tsx';
+import { orderDate, orderDateCounts, type DateField } from '../lib/orderCalendar.ts';
+import { localDay } from '../lib/schedule.ts';
 import { nameKey } from '../lib/translit.ts';
 import { I } from './Icon.tsx';
 import { Money, OrderRow, STATUS_ICON, StatusLine, statusWord, tr, useToast, Who, ItemsCell } from './kit.tsx';
@@ -50,19 +52,23 @@ export function Orders({ orders, lang, shop, wide, tablet, initialFilter, onOpen
   const [garment,setGarment] = useState('');
   const [stage,setStage] = useState('');
   const [payment,setPayment] = useState('');
-  const [dateField,setDateField] = useState('delivery');
+  const [dateField,setDateField] = useState<DateField>('delivery');
   const [from,setFrom] = useState(''), [until,setUntil] = useState('');
   const garmentOptions = useMemo(()=>[...new Set(orders.flatMap(o=>o.items.map(i=>i.garment).filter((g):g is string=>!!g)))].sort(),[orders]);
   const activeFilters = Boolean(garment || stage || payment || from || until);
-  const list = useMemo(() => filterOrders(orders,f,q).filter(o => {
+  const matching = useMemo(() => filterOrders(orders,f,q).filter(o => {
     if (garment && !o.items.some(i=>i.garment===garment) || stage && o.status!==stage) return false;
     if (payment) {
       const {balance} = billTotals(o);
       if (balance === undefined || (payment === 'paid' ? balance > 0 : balance <= 0)) return false;
     }
-    const date = dateField==='booked' ? bookedOn(o) : o.delivery;
+    return true;
+  }),[orders,f,q,garment,stage,payment]);
+  const counts = useMemo(() => orderDateCounts(matching,dateField), [matching,dateField]);
+  const list = useMemo(() => matching.filter(o => {
+    const date = orderDate(o,dateField);
     return (!from || Boolean(date && date >= from)) && (!until || Boolean(date && date <= until));
-  }),[orders,f,q,garment,stage,payment,dateField,from,until]);
+  }),[matching,dateField,from,until]);
   const day = useMemo(() => shopDay(orders), [orders]);
   const toCollect = orders.reduce((s, o) => s + Math.max(0, balanceOf(o)), 0);
   const chips: [OrdersFilter, string, number][] = [
@@ -77,12 +83,14 @@ export function Orders({ orders, lang, shop, wide, tablet, initialFilter, onOpen
       <div className="fchips" style={{ flex: wide ? '0 1 auto' : '1 1 100%' }}>{chips.map(([k, label, n]) => <button key={k} className={'fchip' + (k === 'late' && n ? ' late' : '')} aria-pressed={f === k} onClick={() => setF(k)}>{k === 'late' && <I n="alert" s={16} />}{label} <span className="num">{n}</span></button>)}</div>
       <label className="search" style={{ flex: 1, minWidth: 200 }}><I n="search" s={18} /><span className="sr">{t('खोजें', 'Search')}</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('नाम, फ़ोन या NP-नंबर', 'Name, phone or NP-number')} /></label>
     </div>
+    <OrderCalendar lang={lang} field={dateField} onField={setDateField} counts={counts}
+      selected={from && from === until ? from : ''} onSelect={date => { setFrom(date); setUntil(date); }}/>
     <details className="order-filters"><summary>{t('फ़िल्टर','Filters')}{activeFilters && ' · '+list.length}</summary>
       <div className="filter-fields">
         <label>{t('कपड़ा','Garment')}<select value={garment} onChange={e=>setGarment(e.target.value)}><option value="">{t('सभी कपड़े','All garments')}</option>{garmentOptions.map(g=><option key={g} value={g}>{garmentLabel(g,lang)}</option>)}</select></label>
         <label>{t('चरण','Stage')}<select value={stage} onChange={e=>{setStage(e.target.value); if (e.target.value === 'delivered' && f === 'open') setF('all');}}><option value="">{t('सभी चरण','All stages')}</option>{STAGES.map(s=><option key={s} value={s}>{statusWord(s,lang)}</option>)}</select></label>
         <label>{t('भुगतान','Payment')}<select value={payment} onChange={e=>setPayment(e.target.value)}><option value="">{t('सभी','Any')}</option><option value="unpaid">{t('बाकी','Unpaid')}</option><option value="paid">{t('पूरा मिला','Paid in full')}</option></select></label>
-        <label>{t('तारीख़','Date type')}<select value={dateField} onChange={e=>setDateField(e.target.value)}><option value="delivery">{t('डिलीवरी','Delivery date')}</option><option value="booked">{t('ऑर्डर लिया','Booking date')}</option></select></label>
+        <label>{t('तारीख़','Date type')}<select value={dateField} onChange={e=>setDateField(e.target.value as DateField)}><option value="delivery">{t('डिलीवरी','Delivery date')}</option><option value="booked">{t('ऑर्डर लिया','Booking date')}</option></select></label>
         <label>{t('से','From')}<input type="date" max={until || undefined} value={from} onChange={e=>setFrom(e.target.value)}/></label>
         <label>{t('तक','Through')}<input type="date" min={from || undefined} value={until} onChange={e=>setUntil(e.target.value)}/></label>
       </div>{activeFilters && <button className="linkbtn" onClick={()=>{setGarment('');setStage('');setPayment('');setFrom('');setUntil('');}}>{t('फ़िल्टर हटाएँ','Clear filters')}</button>}

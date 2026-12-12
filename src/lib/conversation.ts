@@ -8,9 +8,10 @@
 //  • “हाँ / ठीक / लिख दो” approves. “नहीं, तीस” fixes the last value read back. “कमर तीस” replaces just that one.
 //  • Moving on approves an ordinary read-back. Corrected values stay pending for the tailor to confirm.
 //  • A value that looks wrong (far from last visit, unusual size, out of proportion) is asked about on its own.
-import { answerName, fittingPhrase, isNoise, namedField, type FittingContext } from './dictation.ts';
+import { answerName, fittingIntroduction, fittingPhrase, isNoise, namedField, type FittingContext } from './dictation.ts';
 import { applyParse, type Draft } from './draft.ts';
 import { findIssue, issuePrompt, issueTag, type CheckIssue } from './check.ts';
+import { nameKey } from './translit.ts';
 import { RANGES, type Measurements, type ParseResult } from './parse.ts';
 import type { FieldKey } from './vocab.ts';
 import { askPair, fieldLabel, garmentFields, garmentLabel, spokenNum, type Lang } from './format.ts';
@@ -34,7 +35,7 @@ export interface Step {
   /** Values the tailor approved in this step, as "idx.key". */
   confirmed?: string[];
   /** A question was heard (“would full sleeves cost more?”). Nothing changed; this is what it would set, offered as one tap. */
-  proposal?: { text: string; result: ParseResult; change?: { item: number; key: FieldKey; from: number; to: number } };
+  proposal?: { text: string; scope?:string; result: ParseResult; change?: { item: number; key: FieldKey; from: number; to: number } };
 }
 
 const LOWER = new Set(['pant', 'pyjama', 'salwar', 'churidar', 'palazzo', 'lehenga', 'petticoat']);
@@ -45,6 +46,10 @@ function unusual(key: FieldKey, value: number) {
   return value < min || value > max;
 }
 const tag = (h: { item: number; key: FieldKey }) => `${h.item}.${h.key}`;
+
+function proposalScope(d:Draft,index:number) {
+  return JSON.stringify([d.sessionUid,d.customerId,d.customerName,d.phone,d.homeName,d.address,d.newCustomer,d.items[index]?.groupId,d.items[index]?.garment]);
+}
 
 export class Conversation {
   context: FittingContext = { item: 0 };
@@ -68,6 +73,7 @@ export class Conversation {
   /** “किसका ऑर्डर है?” is asked once per order, when she finishes without naming the customer. */
   private nameAsked = false;
   nameOpen = false;
+  private introductionStart?:{words:string;at:number;session?:string;item:number};
   /** What Naap said last. If the mic hears it back (speaker echo), it must not answer Naap's own question. */
   private held: { item: number; garment?: string; value: number }[] = [];
   private heldPrompted = false;
@@ -77,7 +83,7 @@ export class Conversation {
   selectGarment() { this.awaitingGarment = false; }
   proposal?: NonNullable<Step['proposal']> & { item: number };
   private proposalSpoken = false;
-  private deferred: {item:number; garment?:string; key:FieldKey; value:number; before?:number; text:string}[] = [];
+  private deferred: {scope:string;item:number; garment?:string; key:FieldKey; value:number; before?:number; text:string}[] = [];
   lastSaid = '';
   lang: Lang;
   constructor(lang: Lang) { this.lang = lang; }
@@ -123,11 +129,11 @@ export class Conversation {
     const p = this.proposal;
     if (!p) return;
     const item = d.items[p.item];
-    if (item) for (const it of p.result.items) {
+    if (item && p.scope===proposalScope(d,p.item)) for (const it of p.result.items) {
       for (const [key,value] of Object.entries(it.measurements)) {
         if (value === undefined) continue;
         this.deferred = this.deferred.filter(v => v.item !== p.item || v.key !== key);
-        this.deferred.push({item:p.item, garment:item.garment, key:key as FieldKey, value, before:item.measurements[key as FieldKey], text:p.text});
+        this.deferred.push({scope:proposalScope(d,p.item),item:p.item, garment:item.garment, key:key as FieldKey, value, before:item.measurements[key as FieldKey], text:p.text});
       }
     }
     this.dismissProposal();
@@ -139,7 +145,7 @@ export class Conversation {
 
   private offer(d: Draft, step: Step, proposal: NonNullable<Step['proposal']>) {
     this.deferProposal(d);
-    this.proposal = { ...proposal, item: d.active };
+    this.proposal = { ...proposal, scope:proposalScope(d,d.active), item: d.active };
     this.proposalSpoken = false;
     step.proposal = this.proposal;
     return step;
@@ -154,6 +160,7 @@ export class Conversation {
 
   private proposalQuestion(d: Draft) {
     const p = this.proposal!;
+    if(p.result.name) return this.lang==='hi' ? 'क्या यह फिटिंग '+p.result.name+' जी के लिए है?' : 'Is this fitting for '+p.result.name+'?';
     const values = p.result.items.flatMap(it => Object.entries(it.measurements).map(([k,v]) => fieldLabel(k as FieldKey,this.lang)+' '+spokenNum(v!,this.lang)));
     return garmentLabel(d.items[p.item]?.garment,this.lang)+' · '+(values.join(', ') || p.text)+(this.lang === 'hi' ? '। यही लगाएँ?' : '. Apply that?');
   }
@@ -163,18 +170,19 @@ export class Conversation {
   }
 
   reviewBlocker(d: Draft) {
+    if (this.proposal?.scope && this.proposal.scope!==proposalScope(d,this.proposal.item)) this.dismissProposal();
     if (this.awaitingGarment) return this.garmentQuestion();
     if (this.deferred.length && this.proposal && !this.proposal.result.items.some(it => Object.keys(it.measurements).length)) this.dismissProposal();
     if (!this.proposal) {
       while (this.deferred.length) {
         const candidate = this.deferred.shift()!;
         const item = d.items[candidate.item];
-        if (!item || item.garment !== candidate.garment || item.measurements[candidate.key] !== candidate.before) continue;
+        if (!item || candidate.scope!==proposalScope(d,candidate.item) || item.garment !== candidate.garment || item.measurements[candidate.key] !== candidate.before) continue;
         this.suggest({...d,active:candidate.item},candidate.key,candidate.value,candidate.text);
         break;
       }
     }
-    if (this.proposal?.result.items.some(it => Object.keys(it.measurements).length)) {
+    if (this.proposal && (this.proposal.result.items.some(it => Object.keys(it.measurements).length) || this.proposal.result.shipping !== undefined || this.proposal.result.materials?.length)) {
       this.proposalSpoken = true;
       return this.proposalQuestion(d);
     }
@@ -186,6 +194,11 @@ export class Conversation {
 
   hearUncertain(text: string, draft: Draft): Step {
     const step: Step = { draft, changed:[], mentioned:false, repeat:true };
+    const intro=fittingIntroduction(text);
+    if (intro) {
+      if (!draft.customerName && !intro.tail) return this.offer(draft,step,{text,result:{intent:'order',name:intro.name,items:[],warnings:[],removals:[]}});
+      return {...step,say:this.lang==='hi'?'ग्राहक का नाम और नाप दोबारा बोलें।':'Please repeat the customer name and measurement.'};
+    }
     if (this.awaitingGarment) return { ...step, say:this.garmentQuestion() };
     const { result } = fittingPhrase(text,{ item:draft.active },true);
     const it = result.items[0];
@@ -203,16 +216,36 @@ export class Conversation {
     const d = draft;
     // Recognizer noise (“धन्यवाद”, “प्रस्तुति प्रस्तुति” for a silent or noisy clip) never touches the slip.
     if (isNoise(text) || this.isEcho(text)) return { draft: d, changed: [], mentioned: false, repeat: false };
+    const start=this.introductionStart;
+    this.introductionStart=undefined;
+    if (start && !hasName && phase==='listening' && start.session===d.sessionUid && start.item===d.active && performance.now()-start.at<4500) {
+      const combined=start.words+' '+text;
+      if (fittingIntroduction(combined)) text=combined;
+    }
+    if (!hasName && phase==='listening' && !this.nameOpen && / (?:ji|जी)(?: (?:ka|ki|ke|का|की|के))?[,.। ]*$/iu.test(text.trim()) && answerName(text))
+      this.introductionStart={words:text,at:performance.now(),session:d.sessionUid,item:d.active};
+    if (this.proposal?.scope && this.proposal.scope!==proposalScope(d,this.proposal.item)) this.dismissProposal();
+    const candidate=this.proposal?.result.name;
+    if (!hasName && candidate && !fittingIntroduction(text) && fittingIntroduction(candidate+' '+text)) text=candidate+' '+text;
+    const introduction=fittingIntroduction(text);
+    if (introduction && d.customerName && nameKey(d.customerName)!==nameKey(introduction.name)) {
+      return {draft:d,changed:[],mentioned:false,repeat:false,say:this.lang==='hi' ? 'यह फिटिंग '+d.customerName+' की है। दूसरे ग्राहक के लिए नई फिटिंग खोलें।' : 'This fitting belongs to '+d.customerName+'. Open a new fitting for another customer.'};
+    }
+    if (introduction && candidate) this.dismissProposal();
     if (this.context.item !== d.active) this.context = { item: d.active };
     const { result: r, next, measurementMentioned, repeatLast, unassignedValue, relative, relativeChange, proposal } = fittingPhrase(text, { ...this.context, pair: askPair(d.items[d.active] ?? { measurements: {} }, this.context.awaiting ? this.context.field : undefined) }, hasName);
     const step: Step = { draft: d, changed: [], mentioned: false, repeat: false };
+    if (!d.customerName && !this.nameOpen && !this.proposal && phase==='listening' && /^[\p{L}\p{M}]+ (?:ji|जी)[.!। ]*$/iu.test(text.trim())) {
+      const name=answerName(text);
+      if (name) return this.offer(d,step,{text:name,result:{intent:'order',name,items:[],removals:[],warnings:[]}});
+    }
     this.clarification = '';
     const skip = /^(?:skip(?: it)?|leave it|ignore(?: it)?|discard|rehne do|chhodo|रहने दो|छोड़ो|छोड़ दो)[.!। ]*$/iu.test(text.trim());
     const namedGarment = r.items.some(it => it.garment);
     const words = text.toLowerCase().trim().replace(/[.,!?।]+/gu,' ').trim();
     const switchRequest = /^(?:switch to|back to)\s|\s(?:ka naap|की फिटिंग|का नाप)$/u.test(words)
       || /^(?:now|next|ab|अब)\s+\S+$/u.test(words) && !measurementMentioned && !['confirm','deny','finish'].includes(r.intent);
-    if (phase === 'listening' && !namedGarment && (this.awaitingGarment || switchRequest)) {
+    if (phase === 'listening' && !namedGarment && !introduction && (this.awaitingGarment || switchRequest)) {
       if (skip) { this.selectGarment(); return { ...step, say:garmentLabel(d.items[d.active]?.garment,this.lang) }; }
       this.awaitingGarment = true;
       this.context = { item:d.active };
@@ -267,7 +300,9 @@ export class Conversation {
       this.nameOpen = false;
       const skip = r.intent === 'deny' || /(?:रहने दो|छोड़ो|छोड़िए|बाद में|पता नहीं|skip|rehne do|chhodo|baad me|later)/u.test(text);
       const name = r.intent === 'finish' || skip ? undefined : r.name ?? answerName(text);
-      if (name || skip || r.intent === 'finish') {
+      if (name && (r.items.some(it=>it.garment || Object.keys(it.measurements).length) || next)) {
+        r.name=name;
+      } else if (name || skip || r.intent === 'finish') {
         if (name) { step.draft = { ...structuredClone(d), customerName: name }; step.changed = ['name']; }
         step.action = 'review';
         return step;
@@ -285,15 +320,16 @@ export class Conversation {
         return step;
       }
     }
+    const quoted = r.shipping !== undefined || Boolean(r.materials?.length || r.items.some(it=>it.quantity));
     step.mentioned = measurementMentioned || r.items.some(it => it.garment);
     step.heardValue = step.mentioned ? unassignedValue : undefined;
     if (next) this.context = { item: d.active, ...next };
-    else if (r.warnings.includes('unassigned-number') || r.items.some(it => it.garment || it.requirements) || r.price !== undefined || r.advance !== undefined || r.delivery) this.context = { item: d.active };
+    else if (quoted || r.warnings.includes('unassigned-number') || r.items.some(it => it.garment || it.requirements) || r.price !== undefined || r.advance !== undefined || r.delivery) this.context = { item: d.active };
     step.awaitingField = this.context.awaiting ? this.context.field : undefined;
-    step.repeat = r.warnings.includes('unassigned-number') || measurementMentioned && !next && (r.intent === 'order' || r.intent === 'empty') && !r.name && !r.price && !r.phone && !r.delivery && !r.notes && r.advance === undefined && !r.items.some(i => i.garment || i.requirements);
+    step.repeat = r.warnings.includes('unassigned-number') || !quoted && measurementMentioned && !next && (r.intent === 'order' || r.intent === 'empty') && !r.name && !r.price && !r.phone && !r.delivery && !r.notes && r.advance === undefined && !r.items.some(i => i.garment || i.requirements);
 
     const answering = Boolean(this.issue || this.asked) || phase === 'review';
-    const relevant = next || measurementMentioned || r.name || r.notes || r.price !== undefined || r.advance !== undefined || r.delivery || r.phone
+    const relevant = quoted || next || measurementMentioned || r.name || r.notes || r.price !== undefined || r.advance !== undefined || r.delivery || r.phone
       || r.items.some(i => i.garment || i.requirements) || ['finish', 'lookup', 'remove'].includes(r.intent)
       || (r.intent === 'confirm' || r.intent === 'deny') && answering;
     // A measurement name waits for its value only for the next couple of phrases, not across unrelated talk.
@@ -380,11 +416,11 @@ export class Conversation {
   }
 
   /** The tailor tapped a proposal (“पूरी बाजू लगाएँ?”): apply what the question would have set, the normal way. */
-  acceptProposal(d: Draft, p: { result: ParseResult; item?: number }, phase: Phase): Step {
+  acceptProposal(d: Draft, p: { result: ParseResult; item?: number; scope?:string }, phase: Phase): Step {
     const step: Step = { draft: d, changed: [], mentioned: true, repeat: false };
     this.dismissProposal();
     const item = p.item ?? d.active;
-    if (!d.items[item]) return step;
+    if (!d.items[item] || p.scope && p.scope!==proposalScope(d,item)) return step;
     for (const it of p.result.items) for (const [key,value] of Object.entries(it.measurements)) {
       if (value !== undefined && unusual(key as FieldKey,value)) this.accepted.add(issueTag(d,{item,key:key as FieldKey,value,kind:'range'}));
     }
@@ -482,6 +518,11 @@ export class Conversation {
     if (result.items[0]?.measurements[key] !== value) return step;
     this.clarification = '';
     return this.offer(d, step, { text, result });
+  }
+
+  suggestWork(d: Draft, result: ParseResult, text: string) {
+    const step: Step = { draft: d, changed: [], mentioned: true, repeat: false };
+    return this.offer(d, step, { result, text });
   }
 
   playbackEcho(text: string) {

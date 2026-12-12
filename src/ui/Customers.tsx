@@ -1,3 +1,4 @@
+import { requirementLines as preferenceLines } from '../lib/requirements.ts';
 // Customers and one customer's page: contact, every order, the fit history per garment, delete (right to be forgotten).
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
@@ -67,6 +68,13 @@ export function CustomerPage({ id, lang, onBack, onOrder, onNewWith }: { id: num
     <header className="stack" style={{ gap: 6 }}>
       <h1 className="t-title">{nm(c.name, lang)}{c.homeName && <span className="t-meta"> · {nm(c.homeName, lang)}</span>}</h1>
       <p className="t-meta">{[c.phone, c.address].filter(Boolean).join(' · ')}</p>
+      {c.designPreferences?.map(pref=><div key={pref.garment} className="t-body ink2">
+        <strong>{garmentLabel(pref.garment,lang)} · {t('सहेजी हुई पसंद','Saved design preference')}</strong>
+        <p>{preferenceLines(pref.choices,lang).join(' · ')} · {new Date(pref.at).toLocaleDateString()}</p>
+        <button className="btn btn-quiet" onClick={()=>{void db.customers.where('id').equals(c.id!).modify(row=>{
+          row.designPreferences=row.designPreferences?.filter(p=>p.garment!==pref.garment || p.at!==pref.at);
+        }).catch(()=>toast({text:t('फिर कोशिश करें।','Please try again.')}));}}>{t('पसंद हटाएँ','Forget preference')}</button>
+      </div>)}
       {c.preferences && <p className="t-body ink2">{c.preferences}</p>}
       <div className="hstack">
         {c.phone && !/•/.test(c.phone) && <a className="btn btn-secondary btn-sm" href={'tel:' + c.phone.replace(/[^\d+]/g, '')}><I n="phone" s={18} />{t('फ़ोन', 'Call')}</a>}
@@ -95,7 +103,7 @@ function GarmentHistory({ orders, garment, lang, onRepeat, onOrder }: { orders: 
   const rows = expanded ? history : history.slice(-4);
   const choices = orders.flatMap(o => o.items.flatMap((item,index) => {
     if (item.garment !== garment) return [];
-    const lines = [item.design,...requirementLines(item.requirements,lang),item.referenceDetail,
+    const lines = [item.catalogueTitle, item.design, (item.quantity ?? 1) > 1 ? t(`${item.quantity} पीस`, `${item.quantity} pieces`) : '',...requirementLines(item.requirements,lang),item.referenceDetail,
       ...(item.decisions ?? []).map(n => n.kind === 'question' ? decisionLine(n,lang) : t('चर्चा · ','Discussed · ')+n.text)].filter(Boolean);
     return lines.length ? [{ order:o, index, lines }] : [];
   }));

@@ -691,7 +691,7 @@ svg.i.s16 { width: 16px; height: 16px; stroke-width: 1.9; } svg.i.s28 { width: 2
 
 /* Fitting picture on a phone: the drawing is the hero; the side panel reads as rows underneath, never overlapping. */
 @media (max-width:600px) {
-  .nx .gf-row .gf-board { height: min(300px, 78vw) !important; }
+  .nx .gf-row .gf-board { height: clamp(180px, 27svh, 300px) !important; }
   .nx .gf-side { grid-template-columns: auto minmax(0,1fr) auto !important; }
   .nx .gf-side .gf-now { grid-column: 1 / -1; }
   .nx .gf-side .gf-name { grid-column: 1 / 3; min-width: 0; overflow-wrap: anywhere; }

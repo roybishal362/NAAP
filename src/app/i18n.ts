@@ -45,6 +45,7 @@ const S = {
   rate: { hi: 'प्रति इकाई दर (₹)', en: 'Rate per unit (₹)' },
   addMaterial: { hi: 'सामग्री जोड़ें', en: 'Add material' },
   remove: { hi: 'हटाएँ', en: 'Remove' },
+  shipping: { hi: 'डिलीवरी शुल्क', en: 'Shipping' },
   stitchingFee: { hi: 'सिलाई शुल्क', en: 'Stitching charge' },
   total: { hi: 'कुल बिल', en: 'Bill total' },
   bill: { hi: 'बिल', en: 'Bill' },

@@ -31,9 +31,9 @@ export function Onboarding({ s, set }: { s: Settings; set: (p: Partial<Settings>
     <form className="onb-body stack" onSubmit={(e) => { e.preventDefault();
       if (workspace !== 'boutique') { location.assign('/app/preview?sample&lang=' + lang + '&section=' + workspace); return; }
       setTried(true); if (ok) set({ shopName: name.trim(), tailorName: tailor.trim() || undefined, onboarded: true }); }}>
-      <fieldset className="field"><legend>भाषा · Language</legend>
-        <div className="onb-lang"><button type="button" aria-pressed={lang === 'hi'} onClick={() => set({ lang: 'hi', speechLang: 'hi-IN' })}><b>हिंदी</b><small>Hindi / Hinglish</small></button>
-          <button type="button" aria-pressed={lang === 'en'} onClick={() => set({ lang: 'en', speechLang: 'en-IN' })}><b>English</b><small>अंग्रेज़ी</small></button></div></fieldset>
+      <fieldset className="field"><legend>स्क्रीन की भाषा · Display language</legend>
+        <div className="onb-lang"><button type="button" aria-pressed={lang === 'hi'} onClick={() => set({ lang: 'hi' })}><b>हिंदी</b><small>Hindi</small></button>
+          <button type="button" aria-pressed={lang === 'en'} onClick={() => set({ lang: 'en' })}><b>English</b><small>अंग्रेज़ी</small></button></div></fieldset>
       <label className="field">{t('आप कहाँ काम करते हैं?', 'Where do you work?')}
         <select value={workspace} onChange={e => setWorkspace(e.target.value)}>
           <option value="boutique">{t('दर्ज़ी की दुकान या बुटीक · मुफ़्त', 'Independent tailor or boutique · Free')}</option>

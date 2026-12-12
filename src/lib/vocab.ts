@@ -78,7 +78,8 @@ export const WEEKDAYS: Record<string, number> = {
 
 export const META = {
   price: ['price', 'daam', 'dam', 'rate', 'charge', 'charges', 'keemat', 'kimat', 'silai', 'silayi', 'stitching', 'total', 'दाम', 'रेट', 'कीमत', 'चार्ज', 'सिलाई', 'प्राइस', 'टोटल'],
-  advance: ['advance', 'adv', 'agrim', 'jama', 'एडवांस', 'अग्रिम', 'जमा', 'एडवांस्ड'],
+  advance: ['advance', 'deposit', 'adv', 'agrim', 'jama', 'एडवांस', 'अग्रिम', 'जमा', 'एडवांस्ड'],
+  shipping: ['shipping charges','shipping charge','shipping','delivery charge','delivery charges','courier charge','courier charges','courier','postage','शिपिंग चार्ज','शिपिंग','डिलीवरी चार्ज','डिलिवरी चार्ज','कूरियर चार्ज','কুরিয়ার চার্জ'],
   delivery: ['delivery', 'deliver', 'dena hai', 'chahiye', 'tak', 'डिलीवरी', 'डिलिवरी', 'डेलिवरी', 'डिलेवरी', 'देना है', 'चाहिए', 'तक'],
   phone: ['phone', 'mobile', 'number', 'फोन', 'मोबाइल', 'नंबर'],
   name: ['naam', 'name', 'customer', 'grahak', 'नाम', 'कस्टमर', 'ग्राहक'],

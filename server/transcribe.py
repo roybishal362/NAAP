@@ -63,7 +63,7 @@ def denoise(audio):
     return (out * min(8.0, 0.08 / rms)).clip(-1, 1).astype(np.float32)
 
 def decode(audio, lang, retry=False):
-    segments, _ = model_for(lang).transcribe(audio, language=lang, beam_size=3 if retry else 4,
+    segments, _ = model_for(lang).transcribe(audio, language=None if lang == 'auto' else lang, beam_size=3 if retry else 4,
                     length_penalty=.5 if retry else 1, repetition_penalty=1.05, no_repeat_ngram_size=4,
                     vad_filter=False, condition_on_previous_text=False, temperature=0)
     return " ".join(s.text.strip() for s in segments if s.avg_logprob > -1.1 and s.no_speech_prob < .75)

@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../lib/db.ts';
 import { billTotals, money } from '../lib/billing.ts';
-import type { Design } from '../lib/catalogue.ts';
+import { CataloguePhoto } from './CataloguePhoto.tsx';
+import { catalogueTemplates } from '../lib/designTemplates.ts';
+import { designCode, type Design } from '../lib/catalogue.ts';
 import { garmentLabel, type Lang } from '../lib/format.ts';
 import { GARMENTS } from '../lib/vocab.ts';
 import { figure } from '../lib/garments.ts';
@@ -35,7 +37,7 @@ export function DesignEditor({ initial, lang, onClose, onSaved }: {
     e.preventDefault();
     if (busy || loading || !title.trim()) return;
     setBusy(true);
-    const design: Design = { title:title.trim(), garment, kind, description:description.trim(), price:Number(price),
+    const design: Design = { title:title.trim(), garment, kind, description:description.trim(), price: price.trim() ? Number(price) : undefined, requirements:initial.requirements,
       photo, materials:editor.materials, updatedAt:Date.now() };
     try {
       design.id = await db.transaction('rw',db.designs,async () => {
@@ -79,32 +81,51 @@ export function DesignEditor({ initial, lang, onClose, onSaved }: {
 export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: {
   lang: Lang; onChoose?: (d: Design) => void; onEdit?: (d: Design) => void; customerView?: boolean;
 }) {
-  const designs = useLiveQuery(() => db.designs.orderBy('updatedAt').reverse().toArray(), []);
+  const saved = useLiveQuery(() => db.designs.orderBy('updatedAt').reverse().toArray(), []);
   const [kind,setKind] = useState<Design['kind'] | 'all'>('all');
-  const [selected,setSelected] = useState<number>();
-  if (!designs) return <div aria-busy="true">…</div>;
-  const design = designs.find((d) => d.id === selected);
+  const [selected,setSelected] = useState<string>();
+  const [search, setSearch] = useState('');
+  if (!saved) return <div aria-busy="true">…</div>;
+  const designs = [...saved, ...catalogueTemplates(lang)];
+  const code = (d: Design) => designCode(d)!;
+  const design = designs.find(d => code(d) === selected);
+  const reference = lang === 'hi' ? 'डिज़ाइन संदर्भ' : 'Design reference';
   if (design) return <div className="catalogue-detail">
     <button type="button" className="back-link" onClick={() => setSelected(undefined)}><Icon name="back" size={16}/>{t('allDesigns',lang)}</button>
     <article className="panel design-spread">
-      {design.photo ? <img className="design-portrait" src={design.photo} alt={design.title} />
+      {design.code ? <CataloguePhoto garment={design.garment} lang={lang} /> : design.photo ? <img className="design-portrait" src={design.photo} alt={design.title} />
         : figure(design.garment) && <div className="design-portrait design-placeholder"><GarmentSketch garment={design.garment} /></div>}
-      <div className="design-spec"><small>{t(design.kind,lang)} · {garmentLabel(design.garment,lang)}</small><h2>{design.title}</h2>
+      <div className="design-spec"><small>{code(design)} · {design.code ? reference : t(design.kind,lang)} · {garmentLabel(design.garment,lang)}</small><h2>{design.title}</h2>
         {design.description && <p>{design.description}</p>}<BillBreakdown value={design} lang={lang} quote />
         <div className="action-line">{onChoose && <button type="button" className="primary" onClick={() => onChoose(design)}>{t('useDesign',lang)}<Icon name="arrow" size={16}/></button>}
-          {onEdit && <button type="button" className="secondary" onClick={() => onEdit(design)}>{t('editDesign',lang)}</button>}</div>
+          {onEdit && !design.code && <button type="button" className="secondary" onClick={() => onEdit(design)}>{t('editDesign',lang)}</button>}</div>
       </div>
     </article></div>;
-  const visible = kind === 'all' ? designs : designs.filter((d) => d.kind === kind);
+  const term = search.trim().toLocaleLowerCase();
+  const visible = designs.filter(d => (kind === 'all' || (!d.code && d.kind === kind)) &&
+    (!term || [code(d), d.title, garmentLabel(d.garment,lang)].join(' ').toLocaleLowerCase().includes(term)));
   return <>
+    <label className="form-field catalogue-search"><span>{lang === 'hi' ? 'डिज़ाइन खोजें' : 'Find a design'}</span>
+      <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={lang === 'hi' ? 'नंबर, नाम या कपड़ा' : 'Code, name or garment'} /></label>
     {designs.length > 0 && <div className="catalogue-filters">{(['all','portfolio','offering'] as const).map((key) =>
       <button key={key} type="button" aria-pressed={key === kind} onClick={() => setKind(key)}>{t(key === 'all' ? 'allDesigns' : key,lang)}</button>)}</div>}
     {visible.length === 0 && <p className="panel quiet">{t(designs.length || customerView ? 'noMatchingDesigns' : 'emptyCatalogue',lang)}</p>}
-    <div className="catalogue-grid">{visible.map((d) => <button type="button" key={d.id} className="design-card panel" onClick={() => setSelected(d.id)}>
+    <div className="catalogue-grid">{visible.filter(d=>!d.code).map((d) => <button type="button" key={code(d)} className="design-card panel" onClick={() => setSelected(code(d))}>
       {d.photo ? <img loading="lazy" src={d.photo} alt="" /> : <div className="design-placeholder">{figure(d.garment) ? <GarmentSketch garment={d.garment} /> : <Icon name="hanger" size={54}/>}</div>}
-      <div className="design-caption"><small>{garmentLabel(d.garment,lang)} · {t(d.kind,lang)}</small><h2>{d.title}</h2>
-        <div><strong>{money(billTotals(d).total ?? 0)}</strong><Icon name="arrow" size={16}/></div></div>
+      <div className="design-caption"><small>{code(d)} · {garmentLabel(d.garment,lang)}</small><h2>{d.title}</h2>
+        <div><strong>{billTotals(d).total === undefined ? (d.code ? reference : '—') : money(billTotals(d).total!)}</strong><Icon name="arrow" size={16}/></div></div>
     </button>)}</div>
+    <div className="catalogue-garments">{GARMENTS.map(g => {
+      const styles = visible.filter(d => d.code && d.garment === g.key);
+      if (!styles.length) return null;
+      return <section key={g.key} className="catalogue-group panel">
+        <CataloguePhoto garment={g.key} lang={lang} />
+        <div className="catalogue-group-styles"><h2>{garmentLabel(g.key,lang)}</h2>
+          {styles.map(d => <button type="button" key={d.code} onClick={() => setSelected(d.code)}>
+            <small>{d.code}</small><span>{d.title}</span><Icon name="arrow" size={16}/></button>)}
+        </div>
+      </section>;
+    })}</div>
   </>;
 }
 

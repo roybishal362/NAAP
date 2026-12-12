@@ -1,4 +1,5 @@
 import { VoiceSession, speechSupported, type SessionHandlers } from './speech.ts';
+import { replyLanguage } from './translit.ts';
 import { Utterances, wave } from './utterances.ts';
 
 function localCapture() {
@@ -17,11 +18,11 @@ export function warmFittingVoice() {
 }
 export type VoiceEngine = 'local'|'groq';
 export type EngineStatus = VoiceEngine|'browser'|'fallback'|'cloud-busy';
-export type VoiceOptions = {groq:boolean;captions:{hi:boolean;en:boolean}};
+export type VoiceOptions = {groq:boolean;incrementalCaptions?:boolean;captions:{hi:boolean;en:boolean}};
 export const offlineOptions:VoiceOptions = {groq:false,captions:{hi:false,en:false}};
-export async function voiceOptions():Promise<VoiceOptions> {
+export async function voiceOptions(signal?:AbortSignal):Promise<VoiceOptions> {
   try {
-    const res=await fetch('/api/voice/providers');
+    const res=await fetch('/api/voice/providers',{signal});
     if (res.ok) { const data=await res.json(); if (data.captions) return data; }
   } catch { /* The browser service remains available on static hosts. */ }
   return offlineOptions;
@@ -30,6 +31,11 @@ const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 export class FittingVoice {
   private lang: string;
+  private get recognitionCode() { return this.lang.split('-')[0]; }
+  private lastSpeech:'hi'|'en'='hi';
+  private captionModels=offlineOptions.captions;
+  private get captionCode() { return this.lang === 'auto' ? this.lastSpeech : this.recognitionCode; }
+  private get hasCaptionModel() { return this.captionCode==='hi' ? this.captionModels.hi : this.captionCode==='en' && this.captionModels.en; }
   private h: SessionHandlers;
   private active = false;
   private failed = false;
@@ -43,7 +49,10 @@ export class FittingVoice {
   private showLevel: (level:number)=>void;
   private levelFrames = 0;
   private captions = false;
+  private utteranceScope:unknown;
   private captionBusy = false;
+  private incrementalCaptions=false;
+  private captionCursor?:{phrase:number;id:string;seq:number;offset:number;first:Float32Array};
   private phrase = 0;
   private captionPhrase = -1;
   private lastCaption = 0;
@@ -56,7 +65,7 @@ export class FittingVoice {
   private queue: Promise<void> = Promise.resolve();
   private count = 0;
   private previousClip?: { frames: Float32Array[]; end: number };
-  clearAudioContext() { this.previousClip = undefined; }
+  clearAudioContext() { this.captionCursor=undefined; this.previousClip = undefined; }
   private lastSound = Date.now();
   private browserHearing = false;
   private cloudDown = false;
@@ -69,6 +78,11 @@ export class FittingVoice {
     this.engineChoice = Promise.resolve(engine).catch(() => 'local' as VoiceEngine);
     this.engine = typeof engine === 'string' ? engine : 'local';
   }
+  get firstClipBudget() {
+    const elapsed=Date.now()-this.lastSound;
+    return elapsed<6000 ? Math.min(1300,Math.max(80,2700-elapsed)) : 1300;
+  }
+  get audioTrack() { return this.stream?.getAudioTracks().find(t=>t.readyState==='live'); }
   get isActive() { return this.active; }
   get hasFailed() { return this.failed; }
   // Browser recognition owns its acoustic processing. Raw capture can listen during playback on devices with AEC.
@@ -79,7 +93,7 @@ export class FittingVoice {
     this.active = true;
     this.h.onState('starting');
     this.available = warmFittingVoice();
-    void voiceOptions().then(v=>{ this.captions=v.captions[this.lang.startsWith('hi')?'hi':'en']; });
+    void voiceOptions().then(v=>{ this.incrementalCaptions=v.incrementalCaptions===true; this.captionModels=v.captions;this.captions=this.hasCaptionModel; });
     if (!localCapture()) { this.startBrowser(); return; }
     const capturing = this.capture();
     this.engine = await this.engineChoice;
@@ -91,11 +105,15 @@ export class FittingVoice {
     }
   }
   private startBrowser() {
+      this.utteranceScope=this.h.turnScope?.();
       this.onEngine('browser');
-      this.browser = new VoiceSession(this.lang,{
-        onFinal: t => { this.lastSound = Date.now(); this.h.onFinal(t); },
+      this.browser = new VoiceSession(this.lang==='auto' ? this.lastSpeech+'-IN' : this.lang,{
+        onFinal: t => { this.lastSound = Date.now();
+          if(this.utteranceScope===this.h.turnScope?.())this.h.onFinal(t);else this.h.onStaleTurn?.();
+        },
         onInterim: t => { if (t) this.lastSound = Date.now(); this.h.onInterim(t); },
         onState: (s, detail) => {
+          if(s==='hearing' && !this.browserHearing) this.utteranceScope=this.h.turnScope?.();
           if (this.browserHearing || s === 'hearing') this.lastSound = Date.now();
           this.browserHearing = s === 'hearing';
           if (['unsupported','denied','error'].includes(s)) { this.active = false; this.failed = true; }
@@ -125,10 +143,11 @@ export class FittingVoice {
           this.showLevel(Math.max(0,Math.min(1,(db+60)/55)));
         }
         const before = this.segments.hearing;
+        if(!before) this.utteranceScope=this.h.turnScope?.();
         this.segments.push(data);
         if (this.segments.hearing) {
           if (this.segments.lastFrameVoiced) this.lastSound = Date.now();
-          if (this.captions && !this.captionBusy && this.segments.frameCount>=17 && this.lastSound-this.lastCaption>=850)
+          if (this.captions && !this.captionBusy && this.segments.frameCount>=(this.incrementalCaptions ? 9 : 17) && this.lastSound-this.lastCaption>=(this.incrementalCaptions ? 320 : 850))
             void this.caption();
         }
         if (before !== this.segments.hearing) this.state();
@@ -149,14 +168,31 @@ export class FittingVoice {
   }
   private async caption() {
     this.captionBusy=true; this.lastCaption=Date.now();
-    const phrase=this.phrase;
+    const phrase=this.phrase, scope=this.utteranceScope;
     try {
-      const res=await fetch('/api/voice/caption?lang='+this.lang.slice(0,2),{method:'POST',headers:{'Content-Type':'audio/wav'},
-        body:wave(this.segments.recentFrames(),16000),signal:this.abort.signal});
-      if (res.status===422 || res.status===503) this.captions=false;
-      if (!res.ok) return;
+      let cursor=this.captionCursor;
+      let frames=this.segments.recentFrames();
+      let endpoint='/api/voice/caption?lang='+this.captionCode;
+      if (this.incrementalCaptions) {
+        const first=this.segments.framesFrom(0)[0];
+        if (!cursor || cursor.phrase!==phrase || cursor.first!==first) {
+          cursor={id:crypto.randomUUID(),phrase,seq:0,offset:0,first};
+          this.captionCursor=cursor;
+        }
+        frames=this.segments.framesFrom(cursor.offset);
+        if (!frames.length) return;
+        endpoint+='&stream='+cursor.id+'&seq='+cursor.seq;
+      }
+      const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'audio/wav'},
+        body:wave(frames,16000),signal:this.abort.signal});
+      if (!res.ok) {
+        if (res.status===422) this.captions=false;
+        if(res.status!==429) this.captionCursor=undefined;
+        return;
+      }
+      if (this.incrementalCaptions && cursor) {cursor.offset+=frames.length;cursor.seq++;}
       const {text}=await res.json();
-      if (text && this.active && !this.paused && phrase===this.phrase) {
+      if (text && this.active && !this.paused && scope===this.h.turnScope?.() && phrase===this.phrase) {
         this.captionPhrase=phrase;
         this.h.onInterim(text);
       }
@@ -164,7 +200,8 @@ export class FittingVoice {
     finally { this.captionBusy=false; }
   }
   private enqueue(frames: Float32Array[]) {
-    const phrase=this.phrase++;
+    this.captionCursor=undefined;
+    const phrase=this.phrase++,scope=this.utteranceScope,captionCode=this.captionCode;
     const rate = this.context!.sampleRate;
     const body = wave(frames, rate);
     const end = performance.now(), start = end - (body.byteLength - 44) / (2 * rate) * 1000;
@@ -176,7 +213,7 @@ export class FittingVoice {
       if (combined && !pair) return;
       const endpoint = combined && this.engine === 'groq' ? 'transcribe' : this.captions ? 'caption' : undefined;
       if (!endpoint || this.cloudDown || !this.active) return;
-      const response = await fetch('/api/voice/'+endpoint+'?lang='+this.lang.slice(0,2)+'&engine='+this.engine, {
+      const response = await fetch('/api/voice/'+endpoint+'?lang='+(endpoint==='caption' ? captionCode : this.recognitionCode)+'&engine='+this.engine, {
         method:'POST', headers:{'Content-Type':'audio/wav'}, body:combined && pair ? wave([...pair.frames,...frames],rate) : body,
         signal:AbortSignal.any([signal,this.abort.signal])
       });
@@ -188,7 +225,7 @@ export class FittingVoice {
       if (!this.active || this.cloudDown || this.engine==='local' && !await this.available) return;
       for (let attempt = 0; ; attempt++) {
         let r: Response;
-        try { r = await fetch('/api/voice/transcribe?lang='+this.lang.slice(0,2)+'&engine='+this.engine,{
+        try { r = await fetch('/api/voice/transcribe?lang='+this.recognitionCode+'&engine='+this.engine,{
           method:'POST',headers:{'Content-Type':'audio/wav'},body,signal:this.abort.signal,
         }); } catch (e) {
           if (!this.active || this.abort.signal.aborted) throw e;
@@ -199,7 +236,7 @@ export class FittingVoice {
         }
         if (!r.ok && this.engine==='groq') {
           // A busy cloud (429) or a hiccup (5xx): wait briefly, at most about 3 s in all, never a long stall.
-          if ((r.status === 429 || r.status >= 500) && attempt < 2) {
+          if ((r.status === 429 || r.status >= 500) && Number(r.headers.get('retry-after')??0)<=1 && attempt < 1) {
             const wait = Number(r.headers.get('retry-after'));
             await delay(Math.min(1500, wait > 0 ? wait * 1000 : 700)); continue;
           }
@@ -209,11 +246,37 @@ export class FittingVoice {
           throw new Error('Cloud recognition unavailable');
         }
         if (r.status >= 500 && attempt < 2) { await delay(700); continue; }
-        if (r.status === 429 && attempt < 40) { await delay(500); continue; }
+        if (r.status===429 && attempt<1 && Number(r.headers.get('retry-after')??0)<=1) {await delay(500);continue;}
+        if (r.status===429 && this.switchToBrowser()) return;
         if (!r.ok) throw new Error('Transcription failed');
-        const {text,uncertain} = await r.json();
+        let {text,uncertain} = await r.json();
+        if (this.lang==='auto' && typeof text==='string' && this.active && scope===this.h.turnScope?.()) {
+          // Hindi and Urdu sound similar on short clips. A transcript in a third script cannot fill a Hindi/English form.
+          const otherScript=/[\p{L}]/u.test(text.replace(/[\p{Script=Latin}\p{Script=Devanagari}]/gu,''));
+          if (otherScript) {
+            const language=/\p{Script=Arabic}/u.test(text) ? 'hi' : this.lastSpeech;
+            const remaining=2400-(performance.now()-end);
+            text='';uncertain=true;
+            if (remaining>250) {
+              try {
+                const retry=await fetch('/api/voice/transcribe?lang='+language+'&engine='+this.engine,{
+                  method:'POST',headers:{'Content-Type':'audio/wav'},body,
+                  signal:AbortSignal.any([this.abort.signal,AbortSignal.timeout(Math.ceil(remaining))])
+                });
+                if (retry.ok) {const reading=await retry.json();text=reading.text;uncertain=reading.uncertain;}
+              } catch { /* An empty final turn allows the tailor to repeat the phrase. */ }
+            }
+          }
+          if (typeof text==='string' && text.trim() && !uncertain) {
+            const detected=replyLanguage(text,this.lastSpeech);
+            if (detected!==this.lastSpeech) {
+              this.lastSpeech=detected;this.captionCursor=undefined;this.captions=this.hasCaptionModel;
+            }
+          }
+        }
         if (this.active && typeof text==='string') {
-          this.h.onFinal(text, uncertain === true, rehear);
+          if (scope===this.h.turnScope?.()) this.h.onFinal(text, uncertain === true, rehear);
+          else if(text.trim()) this.h.onStaleTurn?.();
           if (this.captionPhrase===phrase) this.h.onInterim('');
         }
         break;

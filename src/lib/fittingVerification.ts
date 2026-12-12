@@ -1,3 +1,4 @@
+import { reviewableClause } from './fittingNotes.ts';
 import { fittingPhrase, namedField, standaloneNumber } from './dictation.ts';
 import { foldNumbers } from './numbers.ts';
 import { normalize } from './parse.ts';
@@ -38,6 +39,7 @@ export function readingFromAudio(words: string, expected?: number) {
 }
 
 export async function verifyFitting(words: string, signal: AbortSignal) {
+  if (!reviewableClause(words)) return;
   try {
     const response = await fetch('/api/ai/chat', { method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({task:'verify-fitting', q:words, fields:keys}), signal });

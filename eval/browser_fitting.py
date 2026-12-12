@@ -3,6 +3,7 @@
 From naap: python eval/browser_fitting.py --url http://127.0.0.1:4175
 Requires Playwright for Python and Chrome. Windows can synthesize the seven English fixtures locally.
 On another OS, provide --audio-dir containing fitting-turn-0.wav through fitting-turn-6.wav in the order below.
+Use --worksheet to rehearse a quoted bill, interrupt its read-back and decline a later change.
 """
 import argparse
 import base64
@@ -18,6 +19,8 @@ PHRASES = [
     "Chest thirty six, waist thirty two.", "No, waist thirty one.", "Now blazer.",
     "Chest forty.", "Done.", "Meera.", "Yes, save it.",
 ]
+WORKSHEET_PHRASES = ["Stitching five hundred. Shipping seventy five. No advance.", "Yes.",
+                     "Shipping ninety five.", "No."]
 
 # Audio enters the same capture worklet and silence detector as the microphone. API requests are real.
 CAPTURE = """
@@ -54,6 +57,14 @@ window.replay = async encoded => {
   window.voicedEnd = performance.now() + last / buffer.sampleRate * 1000;
   window.timings = [];
   const source = fixtureAudio.createBufferSource();
+  if (window.fasterNoisyFixture) {
+    // A repeatable background hum at 15 dB signal-to-noise ratio, relative to this particular clip.
+    const rms=Math.sqrt(samples.reduce((n,x)=>n+x*x,0)/samples.length);
+    const gain=Math.SQRT2*rms/Math.pow(10,15/20);
+    for(let i=0;i<samples.length;i++) samples[i]+=gain*Math.sin(2*Math.PI*130*i/buffer.sampleRate);
+    source.playbackRate.value=1.15;
+    window.voicedEnd=performance.now()+last/buffer.sampleRate*1000/1.15;
+  }
   source.buffer = buffer;
   source.connect(fixtureInput);
   source.start();
@@ -72,7 +83,7 @@ window.observeBoxes = () => {
 """
 
 
-def synthesize(directory):
+def synthesize(directory, phrases=None):
     script = """
 Add-Type -AssemblyName System.Speech
 $lines = [Console]::In.ReadToEnd() | ConvertFrom-Json
@@ -88,7 +99,7 @@ try {
 } finally { $voice.Dispose() }
 """
     subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], cwd=directory,
-                   input=json.dumps(PHRASES), text=True, check=True)
+                   input=json.dumps(PHRASES if phrases is None else phrases), text=True, check=True)
 
 
 def rehearse(url, directory):
@@ -105,7 +116,10 @@ def rehearse(url, directory):
         for i, words in enumerate(PHRASES):
             audio = (directory / f"fitting-turn-{i}.wav").read_bytes()
             page.evaluate("s => replay(s)", base64.b64encode(audio).decode())
-            page.wait_for_function("performance.now() > voicedEnd + 3900")
+            if i == len(PHRASES) - 1:
+                page.locator(".printme").wait_for(state="attached", timeout=12000)
+            else:
+                page.wait_for_function("performance.now() > window.voicedEnd + 3900")
             print(words, json.dumps(page.evaluate("timings.filter(row => row.ms >= 0)"), ensure_ascii=True), flush=True)
         sheet = page.locator(".printme")
         sheet.wait_for(state="attached", timeout=10000)
@@ -121,15 +135,64 @@ def rehearse(url, directory):
         browser.close()
 
 
+def rehearse_worksheet(url, directory):
+    from playwright.sync_api import expect
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page(service_workers="block")
+        page.add_init_script(CAPTURE)
+        page.goto(url.rstrip("/") + "/app/catalogue?sample&lang=en")
+        page.get_by_role("button").filter(has_text="BL-01").first.click()
+        page.get_by_role("button", name="Use this design").click()
+        sheet = page.get_by_role("dialog")
+        sheet.get_by_role("button", name="Listen", exact=True).click()
+        page.wait_for_function('window.fixtureAudio && fixtureAudio.state === "running"')
+        page.wait_for_timeout(1400)
+
+        def say(i):
+            data = (directory / f"fitting-turn-{i}.wav").read_bytes()
+            page.evaluate("s => replay(s)", base64.b64encode(data).decode())
+
+        def elapsed():
+            return page.evaluate("Math.round(performance.now()-voicedEnd)")
+
+        proposal = sheet.locator(".work-voice-review")
+        for i, expected, answer in ((0, "Shipping ₹75", 1), (2, "Shipping ₹95", 3)):
+            say(i)
+            expect(proposal).to_contain_text(expected, timeout=12000)
+            print("Proposal visible (ms)", elapsed(), flush=True)
+            page.wait_for_function("timings.some(t => t.event === 'speech starts' && t.ms > 0)", timeout=15000)
+            expect(sheet.get_by_text("Reading back the details…")).to_be_visible()
+            print("First spoken detail", page.evaluate("timings"), flush=True)
+            say(answer)
+            expect(proposal).to_have_count(0, timeout=12000)
+            print("Spoken response processed (ms)", elapsed(), flush=True)
+            expect(sheet.get_by_label("Shipping (₹)")).to_have_value("75")
+            expect(sheet.get_by_label("Stitching charge (₹)")).to_have_value("500")
+            expect(sheet.get_by_label("Advance (₹)")).to_have_value("0")
+        expect(sheet.get_by_text("Discarded. Say the correction.")).to_be_visible()
+        sheet.get_by_role("button", name="Stop listening").click()
+        for _ in range(2):
+            sheet.get_by_role("button", name="New design with this fit").click()
+        for index in (0, 2, 1):
+            sheet.get_by_role("group", name="Choose garment group").get_by_role("button").nth(index).click()
+            expect(sheet.get_by_role("textbox", name="Type or dictate instructions")).to_have_count(1)
+        print("PASS: spoken yes and no handled the bill, and each garment group has one fitting conversation.")
+        browser.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:4175")
     parser.add_argument("--audio-dir", type=Path)
+    parser.add_argument("--worksheet", action="store_true")
     args = parser.parse_args()
+    run = rehearse_worksheet if args.worksheet else rehearse
     if args.audio_dir:
-        rehearse(args.url, args.audio_dir)
+        run(args.url, args.audio_dir)
     else:
         with tempfile.TemporaryDirectory(prefix="naap-fictional-fitting-") as temporary:
             directory = Path(temporary)
-            synthesize(directory)
-            rehearse(args.url, directory)
+            synthesize(directory, WORKSHEET_PHRASES if args.worksheet else PHRASES)
+            run(args.url, directory)

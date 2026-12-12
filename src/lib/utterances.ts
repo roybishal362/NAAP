@@ -13,6 +13,7 @@ export class Utterances {
   constructor(emit: (frames: Float32Array[]) => void) { this.emit = emit; }
   get hearing() { return this.frames.length > 0; }
   get frameCount() { return this.frames.length; }
+  framesFrom(index:number) { return this.frames.slice(index); }
   recentFrames() { return this.frames.slice(-120); }
   push(frame: Float32Array) {
     let energy = 0;

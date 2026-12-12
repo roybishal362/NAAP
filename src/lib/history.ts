@@ -14,7 +14,7 @@ export type PaymentMethod = 'cash' | 'upi' | 'other';
 
 export interface StatusEvent { at: number; status: Status }
 export interface Payment { at: number; amount: number; method?: PaymentMethod; note?: string }
-export interface Change { at: number; item: number; field: FieldKey; from?: number; to?: number; source: ChangeSource; heard?: string; reason?: string }
+export interface Change { at: number; item: number; piece?:number; field: FieldKey; from?: number; to?: number; source: ChangeSource; heard?: string; reason?: string }
 export interface FitMark { item: number; at: number; note?: string }
 /** Something not agreed yet ("pocket depth?"). Shown on the slip and the cutter sheet until resolved. */
 export interface Question { at: number; text: string; doneAt?: number; answer?: string; previousAnswers?: { at: number; text: string }[] }
@@ -64,16 +64,23 @@ export function addPayment<T extends Base>(o: T, amount: number, now = Date.now(
 /** Measurement differences between two versions of the items, oldest field order first. */
 export function diffMeasurements(before: Item[], after: Item[], source: ChangeSource, now = Date.now(), heard?: string, reason?: string): Change[] {
   const out: Change[] = [];
-  const n = Math.max(before.length, after.length);
+  const byGroup=new Map(before.filter(item=>item.groupId).map(item=>[item.groupId,item]));
+  const stable=before.length>0 && before.every(i=>i.groupId) && after.every(i=>i.groupId);
+  const n = stable ? after.length : Math.max(before.length, after.length);
   for (let i = 0; i < n; i++) {
-    const a: Measurements = before[i]?.measurements ?? {};
-    const b: Measurements = after[i]?.measurements ?? {};
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)] as FieldKey[]);
-    for (const field of keys) {
-      if (a[field] === b[field]) continue;
-      out.push({ at: now, item: i, field, ...(a[field] !== undefined && { from: a[field] }), ...(b[field] !== undefined && { to: b[field] }),
-        source, ...(heard && { heard: heard.slice(0, 200) }), ...(reason && { reason: reason.slice(0, 200) }) });
+    const previous=stable ? byGroup.get(after[i]?.groupId) : before[i];
+    const current=after[i];
+    function record(a:Measurements={},b:Measurements={},piece?:number) {
+      const keys=new Set([...Object.keys(a),...Object.keys(b)] as FieldKey[]);
+      for (const field of keys) {
+        if (a[field]===b[field]) continue;
+        out.push({at:now,item:i,field,...(piece!==undefined && {piece}),...(a[field]!==undefined && {from:a[field]}),...(b[field]!==undefined && {to:b[field]}),
+          source,...(heard && {heard:heard.slice(0,200)}),...(reason && {reason:reason.slice(0,200)})});
+      }
     }
+    record(previous?.measurements,current?.measurements);
+    const slots=new Set([...Object.keys(previous?.pieceMeasurements ?? {}),...Object.keys(current?.pieceMeasurements ?? {})]);
+    for (const slot of slots) record(previous?.pieceMeasurements?.[+slot],current?.pieceMeasurements?.[+slot],+slot);
   }
   return out;
 }
@@ -100,7 +107,7 @@ export function originalMeasurements(o: Base, item: number): Measurements {
 }
 function measurementsAt(o: Base, item: number, at: number): Measurements {
   const m: Measurements = { ...(o.items[item]?.measurements ?? {}) };
-  const later = (o.changes ?? []).filter((c) => c.item === item && c.at > at).sort((x, y) => y.at - x.at);
+  const later = (o.changes ?? []).filter((c) => c.item === item && c.piece===undefined && c.at > at).sort((x, y) => y.at - x.at);
   for (const c of later) { if (c.from === undefined) delete m[c.field]; else m[c.field] = c.from; }
   return m;
 }
@@ -119,7 +126,7 @@ export function fitHistory(orders: Base[], garment: string | undefined): FitRow[
       if ((it.garment ?? undefined) !== garment || !Object.keys(it.measurements).length) return;
       const m = originalMeasurements(o, i);
       rows.push({ kind: 'first', at: o.createdAt, orderUid: o.uid, measurements: { ...m } });
-      const later = (o.changes ?? []).filter((c) => c.item === i && c.at > o.createdAt).sort((x, y) => x.at - y.at);
+      const later = (o.changes ?? []).filter((c) => c.item === i && c.piece===undefined && c.at > o.createdAt).sort((x, y) => x.at - y.at);
       const groups = new Map<number, Change[]>();
       for (const c of later) groups.set(c.at, [...(groups.get(c.at) ?? []), c]);
       for (const [at, cs] of groups) {
@@ -147,8 +154,16 @@ const MAX_LOG = 400;
 /** Returns `next` with the measurement changes since `prev` appended to its log (used while the fitting is open). */
 export function withLog<D extends { items: Item[]; changes?: Change[] }>(prev: D, next: D, source: ChangeSource, heard?: string, now = Date.now()): D {
   const found = diffMeasurements(prev.items, next.items, source, now, heard);
-  if (!found.length) return next;
-  return { ...next, changes: [...(next.changes ?? prev.changes ?? []), ...found].slice(-MAX_LOG) };
+  const changes=next.changes ?? prev.changes ?? [];
+  const moved=changes.length && prev.items.every(it=>it.groupId) && next.items.every(it=>it.groupId) &&
+    prev.items.some((it,i)=>next.items[i]?.groupId!==it.groupId);
+  if (!found.length && !moved) return next;
+  const indices=new Map(next.items.map((it,i)=>[it.groupId,i]));
+  const history=moved ? changes.flatMap(c=>{
+    const index=indices.get(prev.items[c.item]?.groupId);
+    return index===undefined ? [] : [{...c,item:index}];
+  }) : changes;
+  return { ...next, changes: [...history, ...found].slice(-MAX_LOG) };
 }
 
 export function isAgreed(note: Question) {

@@ -5,12 +5,14 @@ type SR = any;
 const SRClass: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : undefined;
 
 export const speechSupported = () => Boolean(SRClass);
-export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+export const ttsSupported = () => typeof window !== 'undefined' && typeof Audio !== 'undefined';
 
 export type ListenState = 'idle' | 'starting' | 'processing' | 'listening' | 'hearing' | 'paused' | 'denied' | 'unsupported' | 'error';
 
 export type Rehear = (signal: AbortSignal, clip?: 'single'|'paired') => Promise<string | undefined>;
 export interface SessionHandlers {
+  turnScope?:()=>unknown;
+  onStaleTurn?:()=>void;
   onInterim: (text: string) => void;
   onFinal: (text: string, uncertain?: boolean, rehear?: Rehear) => void;
   onState: (s: ListenState, detail?: string) => void;
@@ -28,7 +30,7 @@ export class VoiceSession {
   private h: SessionHandlers;
   private drained?: () => void;
 
-  constructor(lang: string, h: SessionHandlers) { this.lang = lang; this.h = h; }
+  constructor(lang: string, h: SessionHandlers) { this.lang = lang === 'auto' ? 'hi-IN' : lang; this.h = h; }
 
   start() {
     if (!SRClass) { this.h.onState('unsupported'); return; }
@@ -95,36 +97,24 @@ export class VoiceSession {
   get isActive() { return this.active; }
 }
 
-let voicesReady: Promise<SpeechSynthesisVoice[]> | null = null;
-function voices(): Promise<SpeechSynthesisVoice[]> {
-  if (!ttsSupported()) return Promise.resolve([]);
-  if (!voicesReady) voicesReady = new Promise((res) => {
-    const v = speechSynthesis.getVoices();
-    if (v.length) return res(v);
-    speechSynthesis.onvoiceschanged = () => res(speechSynthesis.getVoices());
-    setTimeout(() => res(speechSynthesis.getVoices()), 1500);
-  });
-  return voicesReady;
-}
-
-/* ------------------------------------------------------------------ Naap's voice
-   ONE voice, the same in Hindi and English, from the first word to the last.
-   - Server voice (/api/voice/speak): the same neural speaker for both languages, cached per sentence.
-   - The browser's own voice is used ONLY when the server voice has never worked in this session
-     (no server voice set up, or offline from the start). Then it is the only voice, for every line.
-   - Once the server voice has spoken, Naap never swaps to another voice halfway: a clip that fails is
-     retried once, and if it still fails that line stays silent (it is on screen anyway). */
 let speechGeneration = 0;
 let serverVoice: boolean | undefined;          // undefined = not tried yet, false = this server has no voice
-let heardServerVoice = false;                  // the server voice has played at least once: the voice is locked
 let currentAudio: HTMLAudioElement | null = null;
 let finishAudio: (() => void) | undefined;
 const clips = new Map<string, Promise<string | null>>();   // sentence → object URL
+function forgetClip(key:string) {
+  const clip=clips.get(key);
+  clips.delete(key);
+  void clip?.then(url=>{if(url) URL.revokeObjectURL(url);});
+}
+export function releaseSpeechClips() {
+  for (const key of clips.keys()) forgetClip(key);
+}
 const clipKey = (text: string, lang: string) => lang + '|' + text;
 
 /** Which voice is speaking right now: lets the UI and the tests assert there is only one. */
 const serverVoiceOff = () => serverVoice === false;
-export const voiceEngine = (): 'server' | 'browser' => (heardServerVoice || serverVoice === true ? 'server' : 'browser');
+export const voiceEngine = () => 'server' as const;
 
 function fetchClip(text: string, lang: 'hi' | 'en'): Promise<string | null> {
   const k = clipKey(text, lang);
@@ -140,8 +130,9 @@ function fetchClip(text: string, lang: 'hi' | 'en'): Promise<string | null> {
       return URL.createObjectURL(await r.blob());
     })
     .catch(() => null);
+  if (clips.size>=100) forgetClip(clips.keys().next().value!);
   clips.set(k, p);
-  void p.then((url) => { if (!url) clips.delete(k); });
+  void p.then((url) => { if (!url && clips.get(k)===p) clips.delete(k); });
   return p;
 }
 
@@ -168,67 +159,48 @@ export function sentences(text: string): string[] {
 export function stopSpeaking() {
   speechGeneration++;
   if (currentAudio) { currentAudio.pause(); finishAudio?.(); }
-  if (ttsSupported()) speechSynthesis.cancel();
 }
 
-function rankVoice(v: SpeechSynthesisVoice) {
-  const n = v.name.toLowerCase();
-  if (/natural|neural|online/.test(n)) return 3;
-  if (/google/.test(n)) return 2;
-  if (/kalpana|hemant|desktop/.test(n)) return 0;
-  return 1;
-}
-
-function playClip(url: string, generation: number): Promise<boolean> {
+function playClip(url: string, generation: number, onStart?:()=>void): Promise<boolean> {
   return new Promise((res) => {
     if (generation !== speechGeneration) return res(true);
     const audio = new Audio(url);
     currentAudio = audio;
     const done = (ok: boolean) => { if (currentAudio === audio) { currentAudio = null; finishAudio = undefined; } res(ok); };
     finishAudio = () => done(true);
+    if(onStart) audio.onplaying=onStart;
     audio.onended = () => done(true);
     audio.onerror = () => done(false);
-    audio.play().catch(() => done(false));   // autoplay blocked: fall back to the browser voice
+    audio.play().catch(() => done(false));   // Surface autoplay rejection to the fitting screen
   });
 }
 
 /** Speak and resolve when finished. */
-export async function speak(text: string, lang: 'hi' | 'en'): Promise<void> {
-  const generation = ++speechGeneration;
+export async function speak(message: string | string[], lang: 'hi' | 'en', options?:{firstClipMs?:number;onStart?:()=>void;onLastPart?:()=>void;onDelay?:()=>void}): Promise<'played'|'unavailable'|'cancelled'> {
+  const parts=Array.isArray(message) ? message.flatMap(sentences) : sentences(message);
+  const generation=++speechGeneration;
   if (currentAudio) { currentAudio.pause(); finishAudio?.(); }
-  if (ttsSupported()) speechSynthesis.cancel();
-  if (serverVoice !== false && typeof fetch !== 'undefined') {
-    const parts = sentences(text);
-    const urls = parts.map((part) => fetchClip(part, lang));   // all parts download together
-    let spoken = 0;
-    for (let i = 0; i < parts.length; i++) {
-      let url = await urls[i];
-      if (generation !== speechGeneration) return;
-      if (!url && !serverVoiceOff()) url = await fetchClip(parts[i], lang);   // one quick retry (the free service blinks)
-      if (generation !== speechGeneration) return;
-      if (url && await playClip(url, generation)) { heardServerVoice = true; spoken++; continue; }
-      if (heardServerVoice) { spoken++; continue; }          // locked to one voice: skip this line, never switch voices
-      break;                                                  // the server voice has never worked: browser voice for everything
-    }
-    if (generation !== speechGeneration || spoken === parts.length) return;
-    text = parts.slice(spoken).join(' ');
+  if (typeof fetch==='undefined') return 'unavailable';
+  const urls=parts.map(part=>fetchClip(part,lang));
+  for (const [i,pending] of urls.entries()) {
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const budget=i===0 ? options?.firstClipMs : undefined;
+    const waiting=budget===undefined ? undefined : setTimeout(()=>{if (generation===speechGeneration) options?.onDelay?.();},budget);
+    const deadline=i===0 ? 6500 : 8000;
+    try {
+      const clip=async()=>{
+        const url=await pending;
+        return !url && !serverVoiceOff() && generation===speechGeneration ? fetchClip(parts[i],lang) : url;
+      };
+      const url=await Promise.race([clip(),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),deadline);})]);
+      clearTimeout(waiting);
+      if (generation!==speechGeneration) return 'cancelled';
+      if (!url || !await playClip(url,generation,()=>{
+        if (generation!==speechGeneration) return;
+        if (i===0) options?.onStart?.();
+        if (i===parts.length-1) options?.onLastPart?.();
+      })) return 'unavailable';
+    } finally {clearTimeout(timer);clearTimeout(waiting);}
   }
-  if (heardServerVoice || !ttsSupported()) return;
-  const vs = speechSynthesis.getVoices().length ? speechSynthesis.getVoices() : await voices();
-  if (generation !== speechGeneration) return;
-  const want = lang === 'hi' ? 'hi-IN' : 'en-IN';
-  const candidates = vs.filter((v) => v.lang === want || v.lang.replace('_', '-').startsWith(lang));
-  const voice = candidates.sort((a, b) => rankVoice(b) - rankVoice(a))[0];
-  return new Promise((res) => {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = voice?.lang ?? want;
-    if (voice) u.voice = voice;
-    u.rate = 1;
-    // Some speech services omit the end event after a cancellation or device change.
-    const limit = setTimeout(() => { if (generation === speechGeneration && speechSynthesis.speaking) speechSynthesis.cancel(); res(); }, Math.max(10000, text.length * 190));
-    const finish = () => { clearTimeout(limit); res(); };
-    u.onend = finish;
-    u.onerror = finish;
-    speechSynthesis.speak(u);
-  });
+  return generation===speechGeneration ? 'played' : 'cancelled';
 }

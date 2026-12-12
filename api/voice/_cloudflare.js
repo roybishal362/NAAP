@@ -38,7 +38,7 @@ export async function cloudflareWhisper(wav, lang, env = process.env) {
   const r = await fetch(url, {
     method: 'POST', signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + env.CF_API_TOKEN.trim(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio: wav.toString('base64'), language: lang, task: 'transcribe', vad_filter: true }),
+    body: JSON.stringify({ audio: wav.toString('base64'), language: lang === 'auto' ? undefined : lang, task: 'transcribe', vad_filter: true }),
   });
   if (!r.ok) throw Object.assign(new Error('cloudflare ' + r.status), { status: r.status });
   const data = await r.json();

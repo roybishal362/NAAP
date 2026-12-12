@@ -51,6 +51,9 @@ it('forwards a phrase to Groq, and refuses bad input, other sites and missing ke
     assert.equal(sent[0][0], 'https://api.groq.com/openai/v1/audio/transcriptions');
     assert.equal(sent[0][1].body.get('model'), 'whisper-large-v3');
     assert.equal(sent[0][1].body.get('prompt'), null, 'no prompt: it leaks into noisy transcripts');
+    assert.equal(sent[0][1].body.get('language'),'hi');
+    await call(transcribe,{method:'POST',body:wav(),query:{lang:'auto'}});
+    assert.equal(sent.at(-1)[1].body.has('language'),false,'a bilingual fitting lets Whisper identify each turn');
   } finally {
     globalThis.fetch = realFetch;
     delete process.env.GROQ_API_KEY;
