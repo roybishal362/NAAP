@@ -9,6 +9,9 @@
     },
     "api/voice/speak.py": {
       "maxDuration": 30
+    },
+    "api/ai/agents.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

@@ -1,6 +1,8 @@
 import { recognitionLanguage } from '../api/voice/_languages.js';
 import express from 'express';
 import { answerChat } from '../api/ai/chat.js';
+import { answerAgents } from '../api/ai/agents.js';
+import { keysFrom } from '../api/ai/_llm.js';
 import { whisperReading } from '../api/voice/transcribe.js';
 import { rateLimited } from '../api/voice/_guard.js';
 import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from '../api/voice/_cloudflare.js';
@@ -162,6 +164,8 @@ voiceApi.use(localOnly);
 aiApi.use(localOnly);
 // The shared limiter in api/voice/_guard.js: 12 questions a minute per address, as on Vercel.
 aiApi.post('/chat', (req,res) => rateLimited(req, 12) ? res.status(429).json({error:'Too many requests'}) : answerChat(req, res, key || undefined));
+// The agent pipeline (api/ai/agents.js): every account's key from .env, read per request so a pasted key works at once.
+aiApi.post('/agents', (req,res) => rateLimited(req, 90, Date.now(), 'agents:') ? res.status(429).json({error:'Too many requests'}) : answerAgents(req, res, keysFrom(envKey)));
 voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key) || cloudflareConfigured(cfEnv()),voice:true,incrementalCaptions:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
 voiceApi.get('/status', async (_req,res) => {
   voiceWarm();   // start the free voice too, so Naap's first sentence is not slowed by start-up

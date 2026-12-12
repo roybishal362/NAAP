@@ -27,9 +27,10 @@ export function clientAddress(req) {
   return forwarded || String(req.headers['x-real-ip'] ?? '') || req.socket?.remoteAddress || 'unknown';
 }
 
-/** True when this address has made more than `perMinute` requests in the last 60 s. */
-export function rateLimited(req, perMinute, now = Date.now()) {
-  const ip = clientAddress(req);
+/** True when this address has made more than `perMinute` requests in the last 60 s (per `scope`, so one endpoint's
+ *  traffic does not use up another's allowance when they share a process, as on the self-hosted server). */
+export function rateLimited(req, perMinute, now = Date.now(), scope = '') {
+  const ip = scope + clientAddress(req);
   const recent = (hits.get(ip) ?? []).filter(t => now - t < 60_000);
   // Refused requests are not counted, so a client that waits and retries gets through as soon as it may.
   const limited = recent.length >= perMinute;

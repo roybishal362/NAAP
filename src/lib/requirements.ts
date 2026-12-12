@@ -6,7 +6,15 @@ export const choices = {
   bodiceCut: { princess: ['Princess seams', 'प्रिंसेस कट'], darts: ['Waist darts', 'कमर पर डार्ट'], panel: ['Panelled', 'कलीदार'], straight: ['Straight cut', 'सीधा कट'], aLine: ['A-line', 'ए-लाइन'] },
   sleeveShape: { straight: ['Straight', 'सीधी बाजू'], puff: ['Puff', 'पफ बाजू'], bell: ['Bell', 'बेल स्लीव'], cap: ['Cap', 'कैप स्लीव'] },
   fastening: { frontHooks: ['Front hooks', 'आगे हुक'], backHooks: ['Back hooks', 'पीछे हुक'], zip: ['Concealed zip', 'छिपी ज़िप'], buttons: ['Button front', 'आगे बटन'], pullover: ['Pullover', 'बिना ओपनिंग'] },
-  collarStyle: { band: ['Band collar', 'बैंड कॉलर'], point: ['Point collar', 'नुकीला कॉलर'], camp: ['Camp collar', 'कैंप कॉलर'], notch: ['Notch lapel', 'नॉच लैपल'], shawl: ['Shawl collar', 'शॉल कॉलर'] },
+  collarStyle: { band: ['Band collar', 'बैंड कॉलर'], point: ['Point collar', 'नुकीला कॉलर'], camp: ['Camp collar', 'कैंप कॉलर'], notch: ['Notch lapel', 'नॉच लैपल'], peak: ['Peak lapel', 'पीक लैपल'], shawl: ['Shawl collar', 'शॉल कॉलर'] },
+  // Blazer / coat and trouser construction (asked by Naap's call plan, src/agents/spec.js ASK_DESIGN).
+  breasted: { single: ['Single-breasted', 'सिंगल ब्रेस्ट'], double: ['Double-breasted', 'डबल ब्रेस्ट'] },
+  buttons: { one: ['One button', 'एक बटन'], two: ['Two buttons', 'दो बटन'], three: ['Three buttons', 'तीन बटन'] },
+  vents: { none: ['No vent', 'बिना वेंट'], centre: ['Centre vent', 'बीच में वेंट'], side: ['Side vents', 'साइड वेंट'] },
+  pockets: { flap: ['Flap pockets', 'फ्लैप जेब'], jetted: ['Jetted pockets', 'जेटेड जेब'], patch: ['Patch pockets', 'पैच जेब'], slanted: ['Slanted pockets', 'तिरछी जेब'], side: ['Side pockets', 'सीधी जेब'] },
+  fit: { slim: ['Slim fit', 'फिटिंग वाला'], regular: ['Regular fit', 'नॉर्मल फिट'], loose: ['Loose fit', 'ढीला'] },
+  pleats: { flat: ['Flat front', 'बिना प्लीट'], single: ['Single pleat', 'एक प्लीट'], double: ['Double pleat', 'दो प्लीट'] },
+  turnUp: { yes: ['Turn-up hem', 'मोहरी मोड़'], no: ['Plain hem', 'सादी मोहरी'] },
   waistband: { elastic: ['Elastic', 'इलास्टिक'], drawstring: ['Drawstring', 'नाड़ा'], fixed: ['Fixed waistband', 'पक्का बेल्ट'] },
   hemShape: { straight: ['Straight leg', 'सीधा पायंचा'], tapered: ['Tapered leg', 'पतला पायंचा'], wide: ['Wide leg', 'चौड़ा पायंचा'], gathered: ['Gathered ankle', 'चूड़ीदार मोहरी'] },
   fabric: { cotton: ['Cotton', 'सूती'], silk: ['Silk', 'रेशम'], linen: ['Linen', 'लिनेन'], brocade: ['Brocade', 'ब्रोकेड'], georgette: ['Georgette', 'जॉर्जेट'], crepe: ['Crepe', 'क्रेप'], wool: ['Wool', 'ऊन'], satin: ['Satin', 'सैटिन'] },
@@ -16,16 +24,19 @@ export const choices = {
   lining: { yes: ['With lining', 'अस्तर लगाएँ'], no: ['Without lining', 'बिना अस्तर'] },
   lace: { yes: ['With lace', 'लेस लगाएँ'], no: ['Without lace', 'बिना लेस'] },
   cuffs: { yes: ['With cuffs', 'कफ़ लगाएँ'], no: ['Without cuffs', 'बिना कफ़'] },
+  latkan: { yes: ['With latkan', 'लटकन लगाएँ'], no: ['Without latkan', 'बिना लटकन'] },
 } as const;
 
 export type Feature = keyof typeof choices;
 export type Requirements = { [K in Feature]?: keyof typeof choices[K] } & { instructions?: string };
-export const features: Feature[] = ['neckShape', 'neckline', 'backStyle', 'bodiceCut', 'collarStyle', 'sleeve', 'sleeveShape', 'cuffs', 'fastening', 'waistband', 'hemShape', 'fabric', 'lining', 'lace', 'cups'];
+export const features: Feature[] = ['neckShape', 'neckline', 'backStyle', 'bodiceCut', 'breasted', 'buttons', 'collarStyle', 'vents', 'pockets', 'fit', 'pleats', 'turnUp', 'sleeve', 'sleeveShape', 'cuffs', 'fastening', 'waistband', 'hemShape', 'fabric', 'lining', 'lace', 'latkan', 'cups'];
 const labels = {
   neckShape: ['Front neckline','आगे के गले का आकार'], backStyle: ['Back style','पीठ का डिज़ाइन'], bodiceCut: ['Bodice cut','चोली का कट'],
   collarStyle: ['Collar or lapel','कॉलर या लैपल'], sleeveShape: ['Sleeve shape','बाजू का आकार'], fastening: ['Opening','ओपनिंग'],
   waistband: ['Waistband','कमरबंद'], hemShape: ['Leg shape','पायंचा'], fabric: ['Fabric','कपड़ा'],
   lining: ['Lining (astar)','अस्तर'], lace: ['Lace','लेस'], sleeve: ['Sleeve length','बाजू की लंबाई'], neckline: ['Neck depth','गले की गहराई'], cups: ['Bust cups','ब्लाउज़ कप'], cuffs: ['Sleeve cuffs','बाजू के कफ़'], instructions: ['Other instructions','बाकी निर्देश'],
+  breasted: ['Breast','ब्रेस्ट'], buttons: ['Buttons','बटन'], vents: ['Vents','वेंट'], pockets: ['Pockets','जेब'], fit: ['Fit','फिटिंग'],
+  pleats: ['Pleats','प्लीट'], turnUp: ['Hem','मोहरी'], latkan: ['Latkan','लटकन'],
 };
 
 const bottom = new Set(['pant','pyjama','palazzo','salwar','churidar']);
@@ -34,11 +45,13 @@ const fitted = new Set(['blouse','kurti','frock','gown']);
 export function featuresFor(garment?: string, saved?: Requirements): Feature[] {
   if (!garment) return features;
   let visible: Feature[];
-  if (bottom.has(garment)) visible = ['waistband','hemShape','fabric','lining','lace'];
+  if (garment === 'pant') visible = ['fit','pleats','pockets','turnUp','waistband','hemShape','fabric','lining'];
+  else if (bottom.has(garment)) visible = ['waistband','hemShape','fit','fabric','lining','lace'];
   else if (skirt.has(garment)) visible = ['waistband','fastening','fabric','lining','lace'];
-  else if (fitted.has(garment)) visible = ['neckShape','neckline','backStyle','bodiceCut','sleeve','sleeveShape','cuffs','fastening','fabric','lining','lace','cups'];
-  else if (garment === 'waistcoat') visible = ['neckShape','collarStyle','fastening','fabric','lining'];
-  else visible = ['collarStyle','sleeve','cuffs','fastening','fabric','lining'];
+  else if (fitted.has(garment)) visible = ['neckShape','neckline','backStyle','bodiceCut','sleeve','sleeveShape','cuffs','fastening','fit','fabric','lining','lace','cups',...(garment === 'blouse' ? ['latkan' as const] : [])];
+  else if (garment === 'coat') visible = ['breasted','buttons','collarStyle','vents','pockets','fit','sleeve','fabric','lining'];
+  else if (garment === 'waistcoat') visible = ['neckShape','collarStyle','buttons','pockets','fit','fastening','fabric','lining'];
+  else visible = ['collarStyle','sleeve','cuffs','fastening','pockets','fit','fabric','lining'];
   // Previously recorded or dictated choices stay editable, even outside the usual set.
   return features.filter(key => visible.includes(key) || saved?.[key] !== undefined);
 }

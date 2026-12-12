@@ -8,7 +8,9 @@ export type FieldKey =
   // Menswear (coats, safari, bandhgala, trousers). Hindi terms to be confirmed with working tailors (task U6).
   | 'stomach' | 'back_width' | 'cuff' | 'inseam' | 'rise'
   // “आधी लंबाई / half length”: the short length (to the waist or knee) next to the full length.
-  | 'half_length';
+  | 'half_length'
+  // “चाक / slit”: the side slit of a kurti, measured from the hem up.
+  | 'slit';
 
 export interface FieldDef { key: FieldKey; en: string; hi: string; syn: string[] }
 
@@ -19,7 +21,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'waist', en: 'Waist', hi: 'कमर', syn: ['west', 'waste', 'vest', 'wast', 'vaist', 'kamar ka ghera', 'kamar ghera', 'कमर का घेरा', 'कमर घेरा', 'waist size', 'waist round', 'waist ka naap', 'kamr', 'kamer', 'waist', 'kamar', 'kammar', 'कमर', 'वेस्ट', 'वेस्ट साइज', 'कोमर', 'komor', 'কোমর', 'कमर की गोलाई', 'কোমরের মাপ'] },
   { key: 'hip', en: 'Hip', hi: 'हिप', syn: ['sit', 'seet', 'seat size', 'hip size', 'hip round', 'kulhe', 'seat ka ghera', 'सीट का नाप', 'hip', 'hips', 'seat', 'kulha', 'हिप', 'हिप्स', 'सीट', 'कूल्हा', 'कुल्हा', 'seat ki golai', 'seat golai', 'सीट की गोलाई', 'सीट गोलाई', 'सिटकी गोलाई', 'सिटकी गुलाई', 'सिटकी गोला', 'शिर्की गोला', 'सीट का घेरा', 'हिप की गोलाई', 'সিট', 'সিটের মাপ', 'হিপ', 'शिट्की गुला', 'शिटकी गुला', 'सिट्की गुला', 'सिटकी गुला', 'शिटकी गोलाई', 'सिट्की गोलाई', 'शिट्की गोला', 'सिट्की गोला', 'सीट की गुलाई', 'सीट गुलाई', 'शीट की गोलाई', 'सीट की गोला'] },
   { key: 'shoulder', en: 'Shoulder', hi: 'कंधा', syn: ['sholder', 'shoulders', 'kanda', 'kande', 'kandha ka naap', 'कंधे का नाप', 'कंधा चौड़ाई', 'shoulder width', 'sholdar', 'shoulder', 'kandha', 'kandhe', 'teera', 'tira', 'कंधा', 'कंधे', 'तीरा', 'शोल्डर', 'कांध', 'काँध', 'kandh', 'কাঁধ'] },
-  { key: 'sleeve_round', en: 'Sleeve round', hi: 'बाजू गोलाई', syn: ['baju round', 'bazu round', 'sleeve ka round', 'sleeve ghera', 'baju ka ghera', 'bazu ka ghera', 'baaju ka ghera', 'arm ka round', 'बाजू राउंड', 'बाजू का राउंड', 'आस्तीन का घेरा', 'sleeve round', 'arm round', 'arm round size', 'baju ka ghera', 'baju ki mohri', 'बाजू का घेरा', 'बाजू की मोहरी', 'बांह का घेरा', 'बांह की मोहरी', 'बाजू मोहरी', 'baju golai', 'bazu golai', 'baju gol', 'bicep', 'biceps', 'बाजू गोलाई', 'बाजू गोल', 'स्लीव राउंड', 'बाइसेप', 'बाहे की गोलाई', 'बांह की गोलाई', 'बाजू की गोलाई', 'बाजू का गोला', 'बाह की गोलाई', 'baju ki golai', 'bazu ki golai', 'baju ki gulai', 'बाजू की गुलाई', 'मोरी की गोलाई', 'हाथ की गोलाई', 'হাতার মুহুরি'] },
+  { key: 'sleeve_round', en: 'Sleeve round', hi: 'बाजू गोलाई', syn: ['baju round', 'bazu round', 'sleeve ka round', 'sleeve ghera', 'baju ka ghera', 'bazu ka ghera', 'baaju ka ghera', 'arm ka round', 'बाजू राउंड', 'बाजू का राउंड', 'आस्तीन का घेरा', 'sleeve round', 'arm round', 'arm round size', 'baju ka ghera', 'baju ki mohri', 'बाजू का घेरा', 'बाजू की मोहरी', 'बांह का घेरा', 'बांह की मोहरी', 'बाजू मोहरी', 'baju golai', 'bazu golai', 'baju gol', 'bicep', 'biceps', 'बाजू गोलाई', 'बाजू गोल', 'स्लीव राउंड', 'बाइसेप', 'बाहे की गोलाई', 'बांह की गोलाई', 'बाजू की गोलाई', 'बाजू का गोला', 'बाह की गोलाई', 'baju ki golai', 'bazu ki golai', 'baju ki gulai', 'baju gola', 'bazu gola', 'baju ka gola', 'बाजू गोला', 'बाँह की गोलाई', 'बाजू की गुलाई', 'मोरी की गोलाई', 'हाथ की गोलाई', 'হাতার মুহুরি'] },
   { key: 'sleeve_length', en: 'Sleeve length', hi: 'बाजू', syn: ['sleev', 'sleve', 'sleeves length', 'baju lambai', 'baju ki length', 'bahu', 'baaju', 'baju ka naap', 'बाजू का नाप', 'sleeve length', 'बाजू की लम्बाई', 'बाजू की लंबाई', 'आस्तीन की लंबाई', 'baju ki lambai', 'sleeve', 'sleeves', 'baju', 'bazu', 'aastin', 'astin', 'aasteen', 'बाजू', 'बाज़ू', 'आस्तीन', 'स्लीव', 'स्लीव लेंथ', 'बाहे', 'बांह', 'बाँह', 'बाहें', 'बाहु', 'हाता', 'hata', 'bahe', 'baanh', 'হাতা', 'হাতার ঝুল', 'हाथ की लंबाई'] },
   { key: 'armhole', en: 'Armhole', hi: 'मुड्ढा', syn: ['armhole', 'arm hole', 'armhol', 'mudda', 'muddha', 'मुड्ढा', 'मुढ्ढा', 'आर्महोल', 'आर्म होल', 'बगल', 'bogol', 'বগল'] },
   { key: 'neck_front', en: 'Front neck', hi: 'आगे गला', syn: ['front neck', 'neck front', 'gala aage', 'aage gala', 'aage ka gala', 'gala front', 'आगे गला', 'गला आगे', 'आगे का गला', 'फ्रंट नेक', 'गले की गहराई', 'गला गहराई', 'gale ki gehrai', 'आगे गले की गहराई', 'neck depth', 'front neck depth', 'aage gale ki gehrai'] },
@@ -39,6 +41,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'inseam', en: 'Inseam', hi: 'अंदर की लंबाई', syn: ['inseam', 'inside length', 'inner length', 'andar ki lambai', 'इनसीम', 'अंदर की लंबाई', 'अंदर की लम्बाई', 'अंदर लंबाई', 'भीतरी लंबाई'] },
   { key: 'rise', en: 'Rise', hi: 'राइज़', syn: ['rise', 'front rise', 'crotch', 'raiz', 'baithak', 'राइज', 'राइज़', 'बैठक', 'फ्रंट राइज'] },
   { key: 'point', en: 'Apex point', hi: 'पॉइंट', syn: ['apex', 'dart point', 'apex point', 'एपेक्स', 'डार्ट पॉइंट'] },
+  { key: 'slit', en: 'Slit', hi: 'चाक', syn: ['slit', 'side slit', 'slit length', 'chaak', 'chaak ki lambai', 'chak ki lambai', 'चाक', 'चाक की लंबाई', 'साइड कट', 'स्लिट'] },
 ];
 
 export interface GarmentDef { key: string; en: string; hi: string; syn: string[]; fields: FieldKey[] }
@@ -46,7 +49,7 @@ export interface GarmentDef { key: string; en: string; hi: string; syn: string[]
 // `fields` = what a tailor usually takes for this garment (used for "missing" hints, never forced).
 export const GARMENTS: GarmentDef[] = [
   { key: 'blouse', en: 'Blouse', hi: 'ब्लाउज़', syn: ['blouse', 'blouz', 'ब्लाउज', 'ब्लाउज़'], fields: ['chest', 'waist', 'shoulder', 'length', 'sleeve_length', 'sleeve_round', 'armhole', 'neck_front', 'neck_back'] },
-  { key: 'kurti', en: 'Kurti', hi: 'कुर्ती', syn: ['kurti', 'kurtee', 'कुर्ती'], fields: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve_length', 'armhole', 'neck_front'] },
+  { key: 'kurti', en: 'Kurti', hi: 'कुर्ती', syn: ['kurti', 'kurtee', 'कुर्ती'], fields: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve_length', 'armhole', 'neck_front', 'slit'] },
   { key: 'kurta', en: 'Kurta', hi: 'कुर्ता', syn: ['kurta', 'कुर्ता'], fields: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve_length', 'neck'] },
   { key: 'salwar', en: 'Salwar', hi: 'सलवार', syn: ['salwar', 'shalwar', 'सलवार', 'शलवार'], fields: ['waist', 'hip', 'length', 'bottom'] },
   { key: 'churidar', en: 'Churidar', hi: 'चूड़ीदार', syn: ['churidar', 'chudidar', 'चूड़ीदार', 'चूडीदार'], fields: ['waist', 'hip', 'length', 'thigh', 'knee', 'calf', 'bottom'] },
@@ -59,7 +62,7 @@ export const GARMENTS: GarmentDef[] = [
   { key: 'gown', en: 'Gown', hi: 'गाउन', syn: ['gown', 'गाउन'], fields: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve_length', 'armhole'] },
   { key: 'suit', en: 'Suit', hi: 'सूट', syn: ['suit', 'सूट'], fields: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve_length', 'bottom'] },
   { key: 'pyjama', en: 'Pyjama', hi: 'पायजामा', syn: ['pyjama', 'pajama', 'payjama', 'paijama', 'पायजामा', 'पजामा', 'पाजामा'], fields: ['waist', 'hip', 'length', 'inseam', 'bottom'] },
-  { key: 'coat', en: 'Coat', hi: 'कोट', syn: ['coat', 'blazer', 'suit coat', 'कोट', 'ब्लेज़र', 'ब्लेजर'], fields: ['chest', 'waist', 'stomach', 'hip', 'shoulder', 'back_width', 'length', 'sleeve_length', 'sleeve_round'] },
+  { key: 'coat', en: 'Coat / Blazer', hi: 'कोट / ब्लेज़र', syn: ['coat', 'blazer', 'suit coat', 'jacket', 'कोट', 'ब्लेज़र', 'ब्लेजर', 'जैकेट'], fields: ['chest', 'waist', 'stomach', 'hip', 'shoulder', 'back_width', 'length', 'sleeve_length', 'sleeve_round'] },
   { key: 'waistcoat', en: 'Waistcoat', hi: 'वास्कट', syn: ['waistcoat', 'waist coat', 'nehru jacket', 'modi jacket', 'sadri', 'vaskat', 'वास्कट', 'वेस्टकोट', 'वेस्ट कोट', 'नेहरू जैकेट', 'मोदी जैकेट', 'सदरी'], fields: ['chest', 'waist', 'stomach', 'shoulder', 'length'] },
   { key: 'safari', en: 'Safari suit', hi: 'सफ़ारी', syn: ['safari', 'safari suit', 'सफारी', 'सफ़ारी', 'सफारी सूट', 'सफ़ारी सूट'], fields: ['chest', 'waist', 'stomach', 'hip', 'shoulder', 'length', 'sleeve_length', 'collar'] },
   { key: 'bandhgala', en: 'Bandhgala', hi: 'बंद गला', syn: ['bandhgala', 'bandh gala', 'band gala', 'jodhpuri', 'jodhpuri suit', 'बंद गला', 'बंदगला', 'बंद गले का', 'जोधपुरी', 'जोधपुरी सूट'], fields: ['chest', 'waist', 'stomach', 'hip', 'shoulder', 'length', 'sleeve_length', 'collar'] },

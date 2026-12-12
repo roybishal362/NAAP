@@ -29,7 +29,16 @@ import { fittingIntroduction, fittingPhrase, isNoise, namedField } from '../lib/
 import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
 import { prepareSpeech, primeClips, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
 import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linkedLine, recordedLines, rulesDesk, yesNo, type DeskMemory } from '../lib/desk.ts';
-import { db, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
+import { changeOrder, db, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
+import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
+import { check } from '../agents/checker.ts';
+import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
+import { fillName, newCall } from '../agents/plan.ts';
+import { readRates } from '../agents/rateCard.ts';
+import { plainName } from '../agents/names.ts';
+import type { BookOut } from '../agents/types.ts';
+import { answer as answerBook, type Intent as BookIntent } from '../lib/ask.ts';
+import { AgentTrace, type TraceView } from './AgentTrace.tsx';
 import { issuePrompt, type CheckIssue } from '../lib/check.ts';
 import { billTotals, type Studio } from '../lib/billing.ts';
 import { DesignGallery } from './Catalogue.tsx';
@@ -89,6 +98,24 @@ function fitResult(garment:string,fit:SavedFit):ParseResult {
 }
 function fitTitle(fit:SavedFit,lang:Lang) {
   return (lang==='hi'?'पिछला नाप':'Last fit')+(fit.order?' · #'+fit.order:'')+(fit.piece?(lang==='hi'?' · पीस ':' · piece ')+fit.piece:'')+(fit.title?' · '+fit.title:'');
+}
+
+const hhmm = () => new Date().toTimeString().slice(0, 5);
+/** The Book agent's reading → the Ask engine's intent (src/lib/ask.ts answers it from the book on the phone). */
+function bookIntent(b: BookOut): BookIntent {
+  const name = b.name ? plainName(b.name) : '';
+  const garment = b.garment ?? undefined;
+  switch (b.action) {
+    case 'balance': return name ? { kind: 'balance', name, garment } : { kind: 'money', which: 'owed' };
+    case 'status': return name ? { kind: 'where', name, garment } : { kind: 'list', which: b.which ?? 'open' };
+    case 'list': return { kind: 'list', which: b.which ?? 'due' };
+    case 'set_status': return name && b.status ? { kind: 'set', name, status: b.status, garment } : { kind: 'unknown' };
+    case 'pay': return name && b.amount ? { kind: 'pay', name, amount: b.amount, method: b.method === 'upi' || b.method === 'cash' ? b.method : undefined, garment } : { kind: 'unknown' };
+    case 'remind': return name ? { kind: 'remind', name, garment } : { kind: 'unknown' };
+    case 'customer': return name ? { kind: 'customer', name } : { kind: 'unknown' };
+    case 'money': return { kind: 'money', which: /week|hafte|हफ़्ते|हफ्ते/iu.test(b.detail ?? '') ? 'week' : /owed|baaki|baki|udhaar|बाकी|उधार/iu.test(b.detail ?? '') ? 'owed' : 'today' };
+    default: return { kind: 'unknown' };
+  }
 }
 
 export default function OrderScreen({ requestMic, micDevice, onDeviceChange, preferredEngine, onEngineChange, lang, speechLang, onSpeechLang, studio, initial, demo, onSaved, onBack, onLookup, onAsk }: OrderScreenProps) {
@@ -206,7 +233,18 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   // While the front desk reads a sentence, the pause loop waits: her one reply covers the name check and the read-back.
   const deskHold = useRef(0);
   const askVague = useRef<(text: string, fallback?: string) => void>(() => {});   // the slip identity Naap already asked "is this …?" about
-  const handleTextRef = useRef<(text: string, fromMic?: boolean) => void>(() => {});
+  const handleTextRef = useRef<(text: string, fromMic?: boolean, uncertain?: boolean, rehear?: Rehear, bypass?: boolean) => void>(() => {});
+  // Naap's agents (src/agents, api/ai/agents.js): on unless the shop turned them off (localStorage naap.agents = off).
+  const agentsOn = useRef(typeof localStorage === 'undefined' || localStorage.getItem('naap.agents') !== 'off');
+  const call = useRef(newCall());
+  const agentChain = useRef<Promise<void>>(Promise.resolve());
+  const agentEpoch = useRef(0);
+  const agentFailures = useRef({ count: 0, until: 0 });
+  const lastNaapLine = useRef('');
+  const goodbye = useRef('');
+  const agentGate = useRef<(text: string, fromMic: boolean, uncertain: boolean) => boolean>(() => false);
+  const agentTurn = useRef<(text: string, fromMic: boolean, rehear: Rehear | undefined, epoch: number) => Promise<void>>(async () => {});
+  const [trace, setTrace] = useState<TraceView>();
   const playback = useRef({ active: false, echoUntil: 0 });
   const verifier = useRef<AbortController | null>(null);
   const lastUnclear = useRef<{ item: number; text: string; at: number } | undefined>(undefined);
@@ -294,7 +332,17 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       // Ask the browser to keep the shop's data even when the phone runs low on space.
       void navigator.storage?.persist?.().catch(() => false);
       earcon.saved();
-      void speak(t('saved', voiceLang), voiceLang);
+      void speak(goodbye.current || t('saved', voiceLang), voiceLang);
+      // The call's conversation is kept with the order (to settle disputes), and its important points are added
+      // when the summary agent answers. Both are removed 30 days after delivery.
+      const lines = call.current.transcript.slice(-200);
+      if (lines.length > 1 && o.id) {
+        const id = o.id;
+        void changeOrder(id, x => ({ ...x, conversation: { lines, deleteAfterDays: 30 } }))
+          .then(() => askSummary(lines, voiceLang))
+          .then(points => points?.length ? changeOrder(id, x => x.conversation ? { ...x, conversation: { ...x.conversation, summary: points } } : x) : undefined)
+          .catch(() => {});
+      }
       dropUnsaved();
       onSaved(o);
     } catch (error) {
@@ -348,7 +396,13 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if(panelRef.current==='contact') setPanel(null);
   },[setDraft]);
 
-  const handleText = useCallback((text: string, fromMic = false, uncertain = false, rehear?: Rehear) => {
+  const handleText = useCallback((text: string, fromMic = false, uncertain = false, rehear?: Rehear, bypass = false) => {
+    // Naap's agents read the sentence first; any failure hands it back here with bypass=true (the rules engine).
+    if (!bypass && agentGate.current(text, fromMic, uncertain)) {
+      const epoch = ++agentEpoch.current;
+      agentChain.current = agentChain.current.then(() => agentTurn.current(text, fromMic, rehear, epoch)).catch(() => {});
+      return;
+    }
     verifier.current?.abort();
     const c = conv.current;
     c.prev = identityKey(draftRef.current)===memoryScope.current ? prevRef.current : {};
@@ -572,6 +626,127 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   }, [fitMenu,doSave, onLookup, review, say, sync, engineStatus, providers.groq, lang, voiceLang, chooseContact, setDraft, spokenGroups]);
 
   handleTextRef.current = handleText;
+  // ---- Naap's agents: which sentences they read ----
+  agentGate.current = (text, _fromMic, uncertain) => {
+    if (!agentsOn.current || uncertain || phaseRef.current !== 'listening' || !text.trim() || isNoise(text)) return false;
+    if (worksheetListener.current || panelRef.current || openingSheet.current || openQuestion.current) return false;
+    if (fitMenu?.scope === fitScope(draftRef.current)) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (performance.now() < agentFailures.current.until) return false;
+    // The answer to "which Meera? say the last four digits / is this Meera Sharma?" goes to the identity check that asked.
+    const identity = pendingIdentity.current;
+    if (identity?.scope === identityKey(draftRef.current)) {
+      const t = text.trim().replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966));
+      if (t.length < 40 && /(?:\d[ -]?){4}[.!। ]*$/u.test(t)) return false;
+      if (/^(?:new customer|नया ग्राहक|नई ग्राहक|nayi customer|naya customer|nayi grahak)[.!। ]*$/iu.test(t)) return false;
+      if (identity.customers.length === 1 && yesNo(t) && t.split(/\s+/u).length <= 3) return false;
+    }
+    return true;
+  };
+  // ---- Naap's agents: one sentence → orchestrator + specialists (server) → checker + call plan (here) → reply ----
+  agentTurn.current = async (text, fromMic, rehear, epoch) => {
+    const started = performance.now();
+    const s = call.current, c = conv.current, language = c.lang;
+    const today = localDay(new Date());
+    deskHold.current = performance.now() + 8000;   // the pause loop waits for this turn's reply
+    s.transcript.push({ t: hhmm(), who: 'shop', text });
+    const before = draftRef.current;
+    const run = await askAgents({
+      q: text, asked: lastNaapLine.current || null, turns: s.transcript.slice(-5, -1).map(l => ({ who: l.who, text: l.text })),
+      garment: before.items[before.active]?.garment ?? null, garments: before.items.map(i => i.garment).filter((g): g is string => !!g),
+      today, lang: language, stage: s.lastAsk ?? null,
+    });
+    if (!live.current || phaseRef.current !== 'listening') { deskHold.current = 0; return; }
+    if (!run) {
+      // Slow, offline or rate-limited: the on-phone rules engine takes this sentence, silently.
+      const f = agentFailures.current;
+      f.count += 1;
+      if (f.count >= 3) { f.until = performance.now() + 60000; f.count = 0; }
+      deskHold.current = 0;
+      setTrace({ steps: [], written: 0, refused: [], fallback: true, ms: performance.now() - started });
+      handleTextRef.current(text, fromMic, false, rehear, true);
+      return;
+    }
+    agentFailures.current.count = 0;
+    const d = draftRef.current;
+    const checked = check(run, text, d, today, language);
+    // Who is it in the book? Only on the phone: names and phones never leave it for this.
+    let who: Who | undefined;
+    if (checked.customer?.name) {
+      const id = resolveFittingCustomer(await db.customers.toArray(), { customerName: checked.customer.name, phone: checked.phone });
+      who = { customer: id.customer, candidates: id.choose ? id.candidates : undefined };
+      const g = checked.garment ?? d.items[d.active]?.garment;
+      if (id.customer?.id && g) {
+        const fit = lastFit(id.customer.id, await db.orders.where('customerId').equals(id.customer.id).toArray(), g);
+        if (fit) who.lastFit = { result: fitResult(g, fit), title: fitTitle(fit, language) };
+      }
+    }
+    const open = (await db.orders.toArray()).filter(o => o.status !== 'delivered');
+    const due = (day: string) => open.filter(o => o.delivery === day).length;
+    const now = draftRef.current;   // a tap may have changed the slip while the agents worked
+    const out = applyTurn({ checked: now === d ? checked : check(run, text, now, today, language), draft: now, state: s, conv: c, lang: language, card: readRates(), due, who });
+    if (out.draft !== now) {
+      const nd = withLog(now, out.draft, 'voice', text);
+      if (out.identityAsked) identityAsked.current = identityKey(nd);
+      draftRef.current = nd; setDraft(nd);
+    }
+    if (out.landed) setLanded(out.landed);
+    if (out.draft.customerName !== now.customerName) c.closeName();
+    sync();
+    const view: TraceView = { steps: run.trace, written: checked.done.length, refused: checked.rejected, ms: 0 };
+    const finish = (line: string, reply?: TraceView['reply']) => {
+      deskHold.current = 0;
+      setTrace({ ...view, reply, ms: performance.now() - started });
+      if (!line || epoch !== agentEpoch.current) return;   // a newer sentence is already being read; its reply covers this
+      lastNaapLine.current = line;
+      s.transcript.push({ t: hhmm(), who: 'naap', text: line });
+      const mic = session.current;
+      if (mic?.isActive && !mic.quiet) { pendingQuestion.current = { text: line, draft: draftRef.current, at: performance.now() }; return; }
+      setFitPrompt(screenSpeech(line, lang)); void say(line);
+    };
+    if (out.action === 'silent') { finish(''); return; }
+    if (out.action === 'repeat') { finish(lastNaapLine.current); return; }
+    if (out.action === 'offer-fit') { deskHold.current = 0; handleTextRef.current('pichla naap lo', false, false, undefined, true); setTrace({ ...view, ms: performance.now() - started }); return; }
+    if (out.action === 'same-design') { deskHold.current = 0; handleTextRef.current('पिछला डिज़ाइन लगाओ', false, false, undefined, true); setTrace({ ...view, ms: performance.now() - started }); return; }
+    if (out.action === 'book' && out.book) {
+      const intent = bookIntent(out.book);
+      if (!hasContent(draftRef.current) && onAsk && intent.kind !== 'unknown') {
+        // Nothing on the slip yet: Ask Naap opens with the answer (lists, payments and status changes need a tap there).
+        deskHold.current = 0; session.current?.stop(); onAsk(text, { intent: intent.kind, name: 'name' in intent ? intent.name : undefined }); return;
+      }
+      const reply = answerBook(intent, await db.orders.toArray(), language);
+      finish(reply.text);
+      return;
+    }
+    if (out.action === 'save') {
+      deskHold.current = 0;
+      setTrace({ ...view, ms: performance.now() - started });
+      await finishCall(out.facts);
+      return;
+    }
+    const facts = out.facts;
+    if (!facts.done.length && !facts.ask && !facts.warn && !facts.steer) { finish(''); return; }
+    // The closing read-back is already worded by code: no model is waited for (it took ~3 s on a long summary).
+    const r = facts.close ? undefined : await askReply(facts, language, lastNaapLine.current, 2400);
+    finish(fillName(safeReply(r, facts, language), draftRef.current.customerName, language), r?.trace);
+  };
+  /** "No, nothing else": the closing is done. Save the order, say goodbye to the customer, keep the conversation. */
+  const finishCall = async (facts: Facts) => {
+    const current = draftRef.current, language = conv.current.lang;
+    if (!hasContent(current)) { void say(language === 'hi' ? 'अभी स्लिप पर कुछ नहीं लिखा है।' : 'Nothing is on the slip yet.'); return; }
+    const identity = current.newCustomer || current.customerId ? { choose: false } : resolveFittingCustomer(await db.customers.toArray(), current);
+    if (identity.choose) {
+      setPanel('contact');
+      void say(language === 'hi' ? 'इस नाम से कौन सा ग्राहक है? फ़ोन नंबर देखकर चुनें।' : 'Which customer is this? Choose their record by phone number.');
+      return;
+    }
+    const r = await askReply(facts, language, lastNaapLine.current, 1800);
+    goodbye.current = fillName(safeReply(r, facts, language), current.customerName, language);
+    call.current.transcript.push({ t: hhmm(), who: 'naap', text: goodbye.current });
+    conv.current.clearQuestions(); sync();
+    reviewedDraft.current = draftRef.current;
+    await doSave();
+  };
   askVague.current = (text: string, fallback?: string) => {
     const d = draftRef.current, it = d.items[d.active];
     const turn = ++questionTurn.current;
@@ -721,6 +896,10 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if (!demo && !opening.customerName && !hasContent(opening)) {
       deskOpen.current = true; deskTurns.current = 0;
       const hello = deskGreeting(voiceLang);
+      call.current = newCall();
+      call.current.asked.who = 1; call.current.lastAsk = 'who';
+      lastNaapLine.current = hello;
+      call.current.transcript.push({ t: hhmm(), who: 'naap', text: hello });
       setFitPrompt(screenSpeech(hello, lang));
       void say(hello);
     }
@@ -1027,6 +1206,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         {(heard.length>1 || lastHeard && screenSpeech(lastHeard,lang)!==lastHeard) && <details><summary>{lang==='hi'?'पूरी बातचीत':'Full transcript'} ({heard.length})</summary>
           <ol>{heard.map((line,i)=><li key={i}>{line}</li>)}</ol></details>}
         {fitPrompt && <p role="status" className="call-naap"><b>Naap</b><span>{fitPrompt}</span></p>}
+        <AgentTrace trace={trace} lang={lang} />
         {unspoken && <div role="status"><small>{lang==='hi'?'आवाज़ उपलब्ध नहीं है':'Voice unavailable'}</small><p>{screenSpeech(unspoken,lang)}</p>
           <button className="text-button" type="button" onClick={()=>void say(unspoken)}>{lang==='hi'?'फिर सुनें':'Retry voice'}</button></div>}
       </section>}

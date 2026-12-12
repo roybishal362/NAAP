@@ -46,7 +46,7 @@ export const RANGES: Record<FieldKey, [number, number]> = {
   chest: [16, 70], upper_chest: [16, 70], waist: [14, 70], hip: [16, 80], shoulder: [8, 26], length: [6, 72],
   sleeve_length: [2, 36], sleeve_round: [5, 26], armhole: [8, 32], neck_front: [1, 16], neck_back: [1, 16], neck: [8, 26],
   bottom: [4, 34], thigh: [10, 44], knee: [8, 32], calf: [6, 26], wrist: [4, 14], point: [4, 16], collar: [10, 24],
-  stomach: [20, 70], back_width: [10, 24], cuff: [6, 14], inseam: [18, 40], rise: [7, 16], half_length: [4, 40],
+  stomach: [20, 70], back_width: [10, 24], cuff: [6, 14], inseam: [18, 40], rise: [7, 16], half_length: [4, 40], slit: [2, 30],
 };
 
 export function normalize(text: string): string {

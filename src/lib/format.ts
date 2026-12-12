@@ -12,6 +12,8 @@ const GARMENT = Object.fromEntries(GARMENTS.map((g) => [g.key, g]));
 
 export const fieldLabel = (k: FieldKey, lang: Lang) => myLabel(k, lang) ?? (lang === 'hi' ? FIELD[k].hi : FIELD[k].en);
 export const garmentLabel = (k: string | undefined, lang: Lang) => (k && GARMENT[k] ? (lang === 'hi' ? GARMENT[k].hi : GARMENT[k].en) : lang === 'hi' ? 'कपड़ा' : 'Garment');
+/** The garment as Naap SAYS it: one word, not the screen's "कोट / ब्लेज़र" (a reply model read that slash as a choice). */
+export const spokenGarment = (k: string | undefined, lang: Lang) => garmentLabel(k, lang).split(' / ')[0];
 export const garmentFields = (k?: string): FieldKey[] => (k && GARMENT[k] ? GARMENT[k].fields : []);
 /** "1 order", "3 orders": English count words that agree with the number. */
 export const many = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`;

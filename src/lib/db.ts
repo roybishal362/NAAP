@@ -17,6 +17,9 @@ export interface FittingClip {blob:Blob;expiresAt:number}
 export interface Customer extends Contact { designPreferences?:DesignPreference[]; id?: number; uid?: string; key: string; createdAt: number }
 export interface Order extends OrderHistory {
   fittingRecord?:import('./fittingRecord.ts').FittingRecord;
+  /** The tailor ↔ customer conversation behind this order (Naap's call), kept to settle "we never said that";
+   *  `summary` = its important points. Removed `deleteAfterDays` after delivery (see dropOldConversations). */
+  conversation?: { lines: { t: string; who: 'naap' | 'shop'; text: string }[]; summary?: string[]; deleteAfterDays: number };
   id?: number;
   customerId: number;
   customerName: string;
