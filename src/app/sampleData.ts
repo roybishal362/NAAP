@@ -5,7 +5,6 @@
 // extras billed separately, bookings spread unevenly over three weeks, and deliveries bunched in wedding season.
 import { db, upsertCustomer, type Order } from '../lib/db.ts';
 import type { Material } from '../lib/billing.ts';
-import type { Design } from '../lib/catalogue.ts';
 import type { Lang } from '../lib/format.ts';
 import type { Change, FitMark, Payment, Status } from '../lib/history.ts';
 import { newUid, STAGES } from '../lib/history.ts';
@@ -67,17 +66,10 @@ const ROWS: Row[] = [
     price: 900, advance: 200, status: 'stitching', booked: 3, due: 3 },
 ];
 
-const designs = (lang: Lang): Omit<Design, 'id'>[] => {
-  const pick = (t: Two) => lang === 'hi' ? t[0] : t[1];
-  return [
-    { title: pick(['प्रिंसेस-कट ब्लाउज़, पीछे डोरी', 'Princess-cut blouse, tie-back']), garment: 'blouse', kind: 'offering', price: 750,
-      description: pick(['प्रिंसेस-कट, पैड कप, पीछे डोरी-लटकन।', 'Princess cut with pad cups and a dori-latkan back.']), materials: [extra('पैड कप · Pad cups', 80)], updatedAt: 3 },
-    { title: pick(['बोट नेक कुर्ती', 'Boat-neck kurti']), garment: 'kurti', kind: 'offering', price: 400,
-      description: pick(['बोट गला, थ्री-फ़ोर्थ बाजू, साइड में कट।', 'Boat neck, three-quarter sleeves, side slits.']), materials: [], updatedAt: 2 },
-    { title: pick(['कुर्ता-पायजामा', 'Kurta-pyjama']), garment: 'kurta', kind: 'offering', price: 850,
-      description: pick(['सीधा कुर्ता, बटन पट्टी, साथ में पायजामा।', 'Straight kurta with a button placket, with pyjama.']), materials: [], updatedAt: 1 },
-  ];
-};
+// The sample shop used to start with three sketch-only designs of its own (S-001..S-003). Bishal asked for them to go
+// (13 Dec): the catalogue now opens on the 26 pictured designs. Their titles stay here only so a device that already
+// has them in its sample book drops them; a real book is never touched (seedSampleShop refuses to run outside it).
+const RETIRED_DESIGNS = new Set(['प्रिंसेस-कट ब्लाउज़, पीछे डोरी', 'Princess-cut blouse, tie-back', 'बोट नेक कुर्ती', 'Boat-neck kurti', 'कुर्ता-पायजामा', 'Kurta-pyjama']);
 
 const DAY = 864e5;
 
@@ -91,9 +83,9 @@ export async function seedSampleShop(lang: Lang = 'hi') {
   const inShop = (at: number) => { const d = new Date(at); const h = d.getHours(); if (h < 10 || h >= 20) d.setHours(10 + (Math.floor(at / 3.6e6) % 9)); return Math.min(d.getTime(), now - 6e5); };
   const ordered = (ats: number[]) => ats.map(inShop).reduce<number[]>((l, a) => [...l, l.length ? Math.max(a, l[l.length - 1] + 6e4) : a], []);
   await db.transaction('rw', db.customers, db.orders, db.designs, async () => {
+    await db.designs.filter(d => RETIRED_DESIGNS.has(d.title)).delete();
     // The transaction serializes concurrent first opens. Existing sample orders and their printed IDs survive refresh.
     if (await db.customers.count() || await db.orders.count() || await db.designs.count()) return;
-    await db.designs.bulkAdd(designs(lang).map((d) => ({ ...d, updatedAt: now - d.updatedAt })));
     for (const r of ROWS) {
       const c = await upsertCustomer(pick(r.name)!, r.phone, undefined, { address: pick(r.address), homeName: pick(r.knownAs) });
       const at = now - r.booked * DAY - 3.6e6 * (1 + (r.booked % 5));
@@ -147,12 +139,6 @@ export async function relocalizeSample(lang: Lang) {
       const patch = { name: pick(r.name)!, address: pick(r.address), homeName: pick(r.knownAs) };
       await db.customers.update(c.id!, patch);
       await db.orders.where('customerId').equals(c.id!).modify((o: Order) => { o.customerName = patch.name; o.address = patch.address; o.homeName = patch.homeName; o.studio = shop; });
-    }
-    const rows = await db.designs.orderBy('id').toArray();
-    const original = designs(lang === 'en' ? 'hi' : 'en');
-    for (const [i, translated] of designs(lang).entries()) {
-      const row = rows.find(d => d.title === original[i].title && d.description === original[i].description);
-      if (row?.id) await db.designs.update(row.id, { title: translated.title, description: translated.description });
     }
   });
 }

@@ -110,7 +110,7 @@ export function DesignGallery({ lang, onChoose, onEdit, customerView = false }: 
   return <>
     <label className="form-field catalogue-search"><span>{lang === 'hi' ? 'डिज़ाइन खोजें' : 'Find a design'}</span>
       <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={lang === 'hi' ? 'नंबर, नाम या कपड़ा' : 'Code, name or garment'} /></label>
-    {designs.length > 0 && <div className="catalogue-filters">{(['all','portfolio','offering'] as const).map((key) =>
+    {saved.length > 0 && <div className="catalogue-filters">{(['all','portfolio','offering'] as const).map((key) =>
       <button key={key} type="button" aria-pressed={key === kind} onClick={() => setKind(key)}>{t(key === 'all' ? 'allDesigns' : key,lang)}</button>)}</div>}
     {visible.length === 0 && <p className="panel quiet">{t(designs.length || customerView ? 'noMatchingDesigns' : 'emptyCatalogue',lang)}</p>}
     <div className="catalogue-grid">{visible.filter(d => !d.code || d.image).map((d) => <button type="button" key={code(d)} className="design-card panel" onClick={() => setSelected(code(d))}>
