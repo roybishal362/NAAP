@@ -2,7 +2,7 @@
 // Answers are computed on the phone from her own book. A change is shown as a dashed "chalk" proposal and happens only
 // when she taps "हाँ, करो"; every change can be undone. The cloud model (if configured) only helps understand the words.
 import { useEffect, useRef, useState } from 'react';
-import { answer, intentFromModel, understand, type Proposal, type Reply } from '../lib/ask.ts';
+import { answer, intentFromModel, understand, type Intent, type Proposal, type Reply } from '../lib/ask.ts';
 import { money } from '../lib/billing.ts';
 import { changeOrder, type Order } from '../lib/db.ts';
 import type { Lang } from '../lib/format.ts';
@@ -11,7 +11,7 @@ import { dueReminder, garmentsLine, orderNo, readyMessage, waLink } from '../lib
 import { speak, speechSupported, stopSpeaking, VoiceSession, type ListenState } from '../lib/speech.ts';
 import { I } from './Icon.tsx';
 import { Money, OrderRow, statusWord, tr, useToast } from './kit.tsx';
-import type { OrdersFilter, Shop } from './types.ts';
+import type { AskHint, OrdersFilter, Shop } from './types.ts';
 import { nm } from '../lib/names.ts';
 
 interface Turn { id: number; q: string; reply?: Reply; done?: 'yes' | 'no' | 'undone'; voice: boolean }
@@ -30,8 +30,15 @@ export const ASK_EXAMPLES: [string, string][] = [
   ['प्रिया का कितना बाकी है?', 'How much does Priya owe?'], ['प्रिया का ब्लाउज़ तैयार है', "Priya's blouse is ready"], ['प्रिया ने 300 दिए', 'Priya paid 300'],
 ];
 
-export function Ask({ lang, orders, shop, initial, speechLang, onOpen, onCustomer, onFilter }: {
-  lang: Lang; orders: Order[]; shop: Shop; initial?: string; speechLang?: string;
+function hintIntent(hint?: AskHint): Intent | undefined {
+  if (!hint?.name) return;
+  if (hint.intent === 'billing') return { kind: 'balance', name: hint.name };
+  if (hint.intent === 'status') return { kind: 'where', name: hint.name };
+  if (hint.intent === 'customer') return { kind: 'customer', name: hint.name };
+}
+
+export function Ask({ lang, orders, shop, initial, speakInitial, hint, speechLang, onOpen, onCustomer, onFilter }: {
+  lang: Lang; orders: Order[]; shop: Shop; initial?: string; speakInitial?: boolean; hint?: AskHint; speechLang?: string;
   onOpen: (o: Order) => void; onCustomer: (id: number) => void; onFilter: (f: OrdersFilter) => void;
 }) {
   const t = tr(lang);
@@ -52,6 +59,9 @@ export function Ask({ lang, orders, shop, initial, speechLang, onOpen, onCustome
     const id = Date.now();
     setTurns((l) => [...l, { id, q: question, voice }]);
     let reply = answer(understand(question, ordersRef.current), ordersRef.current, lang);
+    // Handed over by the Naap Call front desk, which already understood who and what: no second cloud call needed.
+    const known = question === initial ? hintIntent(hint) : undefined;
+    if (reply.intent.kind === 'unknown' && known) reply = answer(known, ordersRef.current, lang, new Date(), 'ai');
     if (reply.intent.kind === 'unknown') {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -65,7 +75,7 @@ export function Ask({ lang, orders, shop, initial, speechLang, onOpen, onCustome
   };
 
   useEffect(() => {
-    if (initial && !asked.current) { asked.current = true; void run(initial); }
+    if (initial && !asked.current) { asked.current = true; void run(initial, speakInitial); }
     return () => { session.current?.stop(); stopSpeaking(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [turns]);

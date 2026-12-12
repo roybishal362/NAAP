@@ -5,9 +5,10 @@
 import { allowedOrigin, overBudget, rateLimited } from '../voice/_guard.js';
 
 import { reviewWork } from './_workReview.js';
+import { readDesk } from './_desk.js';
 
 const MAX_CHARS = 300;
-const PER_MINUTE = 12;          // one tailor asks a few questions a minute at most
+const PER_MINUTE = 24;          // a fitting's agents (front desk, reviewers, questions) plus a few Ask questions
 const GLOBAL_PER_MINUTE = 25;   // well below Groq's free per-organisation request limit for this model
 const MODEL = 'openai/gpt-oss-20b';
 
@@ -55,13 +56,19 @@ function fittingCandidate(result, fields) {
 /** The model call itself. The self-hosted server reaches it after its own Host/Origin checks (server/voice.mjs). */
 export async function answerChat(req, res, key = process.env.GROQ_API_KEY?.trim()) {
   res.setHeader('Cache-Control', 'no-store');
-  if (overBudget('chat', GLOBAL_PER_MINUTE)) { res.setHeader('Retry-After', '10'); return res.status(429).json({ error: 'busy' }); }
   if (!key) return res.status(503).json({ error: 'Not configured' });
   let body;
   try { body = await readJson(req); } catch (e) { return res.status(e.status ?? 400).end(); }
   // oxlint-disable-next-line no-control-regex -- strips control characters on purpose
   const q = typeof body?.q === 'string' ? body.q.replace(/[\u0000-\u001f]/g, ' ').trim() : '';
   if (!q || q.length > MAX_CHARS) return res.status(400).json({ error: 'Bad question' });
+  // The front desk runs on its own models and budget (see _desk.js), so a busy Ask never blocks a greeting.
+  if (body.task === 'desk') {
+    const reading = await readDesk(q, body.lang === 'en' ? 'en' : 'hi', key);
+    if (!reading) { res.setHeader('Retry-After', '5'); return res.status(503).json({ error: 'busy' }); }
+    return res.status(200).json({ desk: reading });
+  }
+  if (overBudget('chat', GLOBAL_PER_MINUTE)) { res.setHeader('Retry-After', '10'); return res.status(429).json({ error: 'busy' }); }
   const fitting = body.task === 'verify-fitting';
   const work = body.task === 'review-work';
   const clarify = body.task === 'clarify-fitting';

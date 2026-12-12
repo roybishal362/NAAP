@@ -136,6 +136,20 @@ function fetchClip(text: string, lang: 'hi' | 'en'): Promise<string | null> {
   return p;
 }
 
+/** Lines recorded ahead of time (the greeting, "one moment") play from a static file: no wait for the voice service.
+ * If the file is missing the line is synthesized as usual. */
+export function primeClips(lines: [text: string, url: string][], lang: 'hi' | 'en') {
+  if (typeof fetch === 'undefined') return;
+  for (const [text, url] of lines) {
+    const k = clipKey(text, lang);
+    if (clips.has(k)) continue;
+    const p = fetch(url).then(r => r.ok && /audio/u.test(r.headers.get('content-type') ?? '') ? r.blob() : null)
+      .then(b => b ? URL.createObjectURL(b) : null).catch(() => null);
+    clips.set(k, p);
+    void p.then(found => { if (!found && clips.get(k) === p) clips.delete(k); });
+  }
+}
+
 /** Fetch lines ahead of time so Naap answers without a pause. Harmless when no natural voice is set up. */
 export function prepareSpeech(lines: string[], lang: 'hi' | 'en') {
   if (serverVoice === false || typeof fetch === 'undefined') return;

@@ -135,7 +135,8 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
     <OrderScreen requestMic={screen.autoStart} micDevice={s.micDevice} onDeviceChange={(micDevice) => set({ micDevice })} preferredEngine={s.voiceEngine ?? 'groq'} onEngineChange={(voiceEngine) => set({ voiceEngine })}
       onSpeechLang={(speechLang) => set({ speechLang })} key={screen.key} lang={lang} studio={s} speechLang={s.speechLang} initial={screen.initial} demo={screen.demo}
       onSaved={(o) => { go({ name: 'order', id: o.id! }, true); toast({ text: t(`${nm(o.customerName, lang)} का ऑर्डर ${'NP-' + String(o.id).padStart(4, '0')} सेव हो गया`, `Saved ${o.customerName}'s order NP-${String(o.id).padStart(4, '0')}`) }); }}
-      onBack={() => (history.state?.naap?.name === 'fitting' && history.length > 1 ? history.back() : go(HOME, true))} onLookup={lookup} /></Suspense></main></>;
+      onBack={() => (history.state?.naap?.name === 'fitting' && history.length > 1 ? history.back() : go(HOME, true))} onLookup={lookup}
+      onAsk={(q, hint) => go({ name: 'ask', q, voice: true, hint }, true)} /></Suspense></main></>;
   if (screen.name === 'showroom') return <main className="main wide showroom"><div className="pagehead"><div className="titles"><h1>{shop.shopName}</h1><p>{t('डिज़ाइन देखें', 'Designs')}</p></div>
     <button className="btn btn-secondary" onClick={() => history.back()}>{t('दिखाना बंद करें', 'End view')}</button></div><DesignGallery lang={lang} customerView /></main>;
 
@@ -152,7 +153,7 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
     case 'customers': body = <Customers key={screen.query ?? ''} lang={lang} orders={orders} initialQuery={screen.query} onOpen={(id) => go({ name: 'customer', id })} />; break;
     case 'customer': body = <CustomerPage key={screen.id} id={screen.id} lang={lang} onBack={() => history.back()} onOrder={openOrder} onNewWith={(d) => fitting(d)} />; break;
     case 'money': body = <MoneyScreen orders={orders} lang={lang} shop={shop} onOpen={openOrder} />; break;
-    case 'ask': body = <Ask key={screen.q ?? ''} lang={lang} speechLang={s.speechLang} orders={orders} shop={shop} initial={screen.q} onOpen={openOrder} onCustomer={(id) => go({ name: 'customer', id })} onFilter={(f) => go({ name: 'orders', filter: f })} />; break;
+    case 'ask': body = <Ask key={screen.q ?? ''} lang={lang} speechLang={s.speechLang} orders={orders} shop={shop} initial={screen.q} speakInitial={screen.voice} hint={screen.hint} onOpen={openOrder} onCustomer={(id) => go({ name: 'customer', id })} onFilter={(f) => go({ name: 'orders', filter: f })} />; break;
     case 'catalogue': body = <div className="main wide"><Catalogue lang={lang} onShow={() => go({ name: 'showroom' })} onChoose={async (d) => { try { fitting(addDesign(emptyDraft(), await designWithPhoto(d))); } catch { toast({ text: t('फ़ोटो सहेज नहीं पाए। फिर कोशिश करें।', 'Could not save the photo. Please try again.') }); } }} /></div>; break;
     case 'settings': body = <SettingsPage s={s} set={set} />; break;
     case 'preview': body = <Suspense fallback={<p className="main" role="status">{t('खुल रहा है…', 'Opening preview…')}</p>}><Preview lang={lang} section={screen.section} /></Suspense>; break;

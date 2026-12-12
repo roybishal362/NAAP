@@ -25,7 +25,8 @@ import { conversationPhrases, workLines } from '../lib/workTurn.ts';
 import { readingFromAudio, verifyFitting } from '../lib/fittingVerification.ts';
 import { fittingIntroduction, fittingPhrase, isNoise, namedField } from '../lib/dictation.ts';
 import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
-import { prepareSpeech, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
+import { prepareSpeech, primeClips, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
+import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, recordedLines, rulesDesk, type DeskMemory } from '../lib/desk.ts';
 import { db, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
 import { issuePrompt, type CheckIssue } from '../lib/check.ts';
 import { billTotals, type Studio } from '../lib/billing.ts';
@@ -65,6 +66,8 @@ export interface OrderScreenProps {
   onSaved: (o: Order) => void;
   onBack: () => void;
   onLookup: (name: string) => void;
+  /** Naap Call: the first sentence asked about a bill, an order or a payment. Ask Naap answers it from the book. */
+  onAsk?: (question: string, hint?: { intent: string; name?: string }) => void;
 }
 
 function saveInstruction(lang:Lang) {
@@ -79,7 +82,7 @@ function identifyDraft(d:Draft):Draft {
   return {...d,sessionUid:d.sessionUid ?? newUid(),items:d.items.map(it=>it.groupId ? it : {...it,groupId:newUid()})};
 }
 
-export default function OrderScreen({ requestMic, micDevice, onDeviceChange, preferredEngine, onEngineChange, lang, speechLang, onSpeechLang, studio, initial, demo, onSaved, onBack, onLookup }: OrderScreenProps) {
+export default function OrderScreen({ requestMic, micDevice, onDeviceChange, preferredEngine, onEngineChange, lang, speechLang, onSpeechLang, studio, initial, demo, onSaved, onBack, onLookup, onAsk }: OrderScreenProps) {
   const [detectedSpeech,setDetectedSpeech]=useState<Lang>('hi');
   const voiceLang: Lang = speechLang==='auto' ? detectedSpeech : speechLang.startsWith('hi') ? 'hi' : speechLang.startsWith('en') ? 'en' : lang;
   const [openedOn] = useState(()=>localDay(new Date()));
@@ -180,6 +183,12 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   const [repeat, setRepeat] = useState(false);
   const [awaitingField, setAwaitingField] = useState<FieldKey>();
   const speechEpoch = useRef(0);
+  // Naap Call front desk: open from the greeting until the customer is known (or three sentences have passed).
+  const deskOpen = useRef(false);
+  const deskTurns = useRef(0);
+  const deskEpoch = useRef(0);
+  const runDesk = useRef<(text: string) => void>(() => {});
+  const handleTextRef = useRef<(text: string, fromMic?: boolean) => void>(() => {});
   const playback = useRef({ active: false, echoUntil: 0 });
   const verifier = useRef<AbortController | null>(null);
   const lastUnclear = useRef<{ item: number; text: string; at: number } | undefined>(undefined);
@@ -328,6 +337,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const original = draftRef.current;
     if (phaseRef.current==='listening' && fromMic && blockedReadback.current && fittingPhrase(text,{item:original.active},!!original.customerName).result.intent==='confirm') return;
     setFitPrompt('');
+    // The front desk reads the opening sentence in parallel; the rules below still write any measurement at once.
+    if (deskOpen.current && !uncertain && phaseRef.current==='listening' && !worksheetListener.current && !isNoise(text)) runDesk.current(text);
     const clarification=fitClarification(text,c.lang);
     if (clarification && phaseRef.current==='listening') {
       c.dismissProposal();sync();setFitPrompt(fitClarification(text,lang)??clarification);void say(clarification);return;
@@ -493,8 +504,59 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       else void say(saveInstruction(voiceLang));
     }
     if (step.action === 'review' && !panelRef.current && !openingSheet.current) void review();
-    if (step.action === 'lookup' && !hasContent(draftRef.current) && step.lookupName) { session.current?.stop(); onLookup(step.lookupName); }
+    // While the front desk is open it decides where the opening sentence goes (with the same rules as its fallback).
+    if (step.action === 'lookup' && !deskOpen.current && !hasContent(draftRef.current) && step.lookupName) { session.current?.stop(); onLookup(step.lookupName); }
   }, [fitMenu,doSave, onLookup, review, say, sync, engineStatus, providers.groq, lang, voiceLang, chooseContact, setDraft, spokenGroups]);
+
+  handleTextRef.current = handleText;
+  // Naap Call front desk. The model reads WHO and WHAT from the opening sentence (only that sentence leaves the phone),
+  // src/lib/desk.ts checks it against the words heard, the customer is looked up on the phone, and Naap says what it did.
+  runDesk.current = (text: string) => {
+    const turn = ++deskEpoch.current;
+    if (++deskTurns.current >= 3) deskOpen.current = false;
+    const slip = draftRef.current.sessionUid;
+    void (async () => {
+      const ai = providers.groq ? await askDesk(text, voiceLang, AbortSignal.timeout(3200)) : undefined;
+      const reading = ai ?? rulesDesk(text, await db.orders.toArray());
+      if (!reading || !live.current || turn !== deskEpoch.current || draftRef.current.sessionUid !== slip || phaseRef.current !== 'listening') return;
+      const d = draftRef.current;
+      const measured = d.items.some(it => Object.keys(it.measurements).length > 0);
+      if (reading.intent === 'other') return;
+      if (BOOK_INTENTS.includes(reading.intent)) {
+        // A bill, an order's status, a payment or a customer: Ask Naap answers from the book. Never mid-fitting.
+        if (measured || !onAsk) return;
+        deskOpen.current = false;
+        session.current?.stop();
+        onAsk(text, { intent: reading.intent, name: reading.name });
+        return;
+      }
+      if (reading.intent === 'unclear') {
+        if (!d.customerName && !measured && reading.say) { setFitPrompt(screenSpeech(reading.say, lang)); void say(reading.say); }
+        return;
+      }
+      const name = reading.name;
+      if (name && nameKey(d.customerName ?? '') !== nameKey(name)) {
+        setDraft(x => ({ ...x, customerName: name, customerId: undefined, newCustomer: undefined }));
+        conv.current.closeName(); sync();
+      }
+      const missing = reading.garments.filter(g => !draftRef.current.items.some(it => it.garment === g));
+      if (missing.length) handleTextRef.current(missing.join(' '), false);
+      const who = draftRef.current.customerName;
+      deskOpen.current = !who && deskTurns.current < 3;
+      let memory: DeskMemory | undefined;
+      if (who) {
+        const identity = resolveFittingCustomer(await db.customers.toArray(), { ...draftRef.current, customerName: who });
+        const past = identity.customer?.id ? await db.orders.where('customerId').equals(identity.customer.id).count() : 0;
+        memory = { returning: Boolean(identity.customer?.id), pastFit: past > 0, twoMatches: Boolean(identity.choose && identity.candidates?.length) };
+      }
+      if (!live.current || turn !== deskEpoch.current || draftRef.current.sessionUid !== slip) return;
+      const garments = draftRef.current.items.map(it => it.garment).filter((g): g is string => Boolean(g));
+      // "Two customers have this name" is asked by the identity check that follows; the desk does not ask it twice.
+      const line = deskReply({ ...reading, name: who, garments }, voiceLang, memory?.twoMatches ? undefined : memory);
+      setFitPrompt(screenSpeech(line, lang));
+      void say(line);
+    })();
+  };
 
   // The cloud recognizer gave up and the phone's own took over: the phrase in flight was lost, so say so once.
   useEffect(() => {
@@ -546,6 +608,14 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       if (s === 'denied' || s === 'error') document.getElementById('cmd-in')?.focus();
     } }, providersAsked.then(p => p.groq ? preferredEngine : 'local'), setEngineStatus, micDevice, level=>{ if(meter.current) meter.current.value=level; });
     void session.current.start();
+    // Naap Call: a fresh slip starts like a phone call. Naap greets, then the first sentence says what to do and for whom.
+    const opening = draftRef.current;
+    if (!demo && !opening.customerName && !hasContent(opening)) {
+      deskOpen.current = true; deskTurns.current = 0;
+      const hello = deskGreeting(voiceLang);
+      setFitPrompt(screenSpeech(hello, lang));
+      void say(hello);
+    }
   };
 
   const onRecognized=useCallback((text:string, uncertain=false, rehear?:Rehear)=>{
@@ -599,6 +669,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     live.current = true;
     if (!demo) void warmFittingVoice();
     prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), NAME_QUESTION[voiceLang], voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
+    primeClips(recordedLines(voiceLang).map((line, i) => [line, clipUrl(voiceLang, i)]), voiceLang);
     return () => { live.current = false; verifier.current?.abort(); session.current?.stop(); session.current = null; stopSpeaking(); releaseSpeechClips(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -50,16 +50,16 @@ it('sends only the question, returns only the intent; refuses other sites, junk 
   } finally { globalThis.fetch = realFetch; delete process.env.GROQ_API_KEY; }
 });
 
-it('one address is limited to 12 questions a minute', async () => {
+it('one address is limited to 24 agent calls a minute', async () => {
   resetRateLimits();
   process.env.GROQ_API_KEY = 'fixture';
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{"intent":"brief"}' } }] });
   try {
     const codes = [];
-    for (let i = 0; i < 13; i++) codes.push((await call({ q: 'aaj ka haal' }, { 'x-forwarded-for': '9.9.9.9' })).code);
-    assert.deepEqual(codes.slice(0, 12), Array(12).fill(200));
-    assert.equal(codes[12], 429);
+    for (let i = 0; i < 25; i++) codes.push((await call({ q: 'aaj ka haal' }, { 'x-forwarded-for': '9.9.9.9' })).code);
+    assert.deepEqual(codes.slice(0, 24), Array(24).fill(200));
+    assert.equal(codes[24], 429);
   } finally { globalThis.fetch = realFetch; delete process.env.GROQ_API_KEY; resetRateLimits(); }
 });
 
@@ -114,4 +114,41 @@ it('specialists see a single utterance and independently return exact evidence w
     assert.ok(seen.every(s=>s.transcript===text));
     assert.deepEqual(rows,[{role:'design',quote:'Keep the seam inside'},{role:'billing',quote:'Shipping 75',field:'shipping',valueWords:'75'}]);
   } finally {globalThis.fetch=original;resetRateLimits();}
+});
+
+it('front desk: sends only the sentence to Qwen first, falls back to gpt-oss-20b, and cleans the answer', async () => {
+  resetRateLimits();
+  const realFetch = globalThis.fetch, oldKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'fixture';
+  const sent = [];
+  try {
+    globalThis.fetch = async (url, o) => { const b = JSON.parse(o.body); sent.push(b);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ intent: 'fitting', name: 'Meera', garments: ['blouse', 'spaceship'], say: 'ठीक है, मीरा जी का नाप शुरू करती हूँ।' }) } }] }); };
+    const ok = await call({ task: 'desk', q: 'aaj Meera ji ka blouse ka naap lena hai', lang: 'hi', book: [{ name: 'never sent' }] });
+    assert.equal(ok.code, 200);
+    assert.deepEqual(ok.payload.desk, { intent: 'fitting', name: 'Meera', garments: ['blouse'], say: 'ठीक है, मीरा जी का नाप शुरू करती हूँ।', model: 'qwen/qwen3.8-27b' });
+    assert.equal(sent[0].model, 'qwen/qwen3.8-27b');
+    assert.equal(sent[0].reasoning_effort, 'none');
+    assert.equal(sent[0].messages[1].content, 'aaj Meera ji ka blouse ka naap lena hai', 'only the sentence');
+    assert.ok(!JSON.stringify(sent).includes('never sent'));
+    // Qwen busy: the backup model (its own rate limit) answers.
+    sent.length = 0;
+    globalThis.fetch = async (url, o) => { const b = JSON.parse(o.body); sent.push(b.model);
+      if (b.model.startsWith('qwen/')) return new Response('', { status: 429 });
+      return Response.json({ choices: [{ message: { content: '{"intent":"billing","name":"Suresh","garments":[],"say":"Opening Suresh ji\'s bill."}' } }] }); };
+    const backup = await call({ task: 'desk', q: 'Suresh ji ki billing dikhao', lang: 'en' });
+    assert.deepEqual(sent, ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']);
+    assert.equal(backup.payload.desk.intent, 'billing');
+    assert.equal(backup.payload.desk.model, 'openai/gpt-oss-120b');
+    // Malformed answers become "unclear" with nothing to apply; bad names never pass.
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{"intent":"delete_everything","name":"Meera123 <script>","garments":"blouse","say":"' + 'x'.repeat(300) + '"}' } }] });
+    const junk = await call({ task: 'desk', q: 'kuch bhi', lang: 'hi' });
+    assert.equal(junk.payload.desk.intent, 'unclear');
+    assert.equal(junk.payload.desk.name, null);
+    assert.deepEqual(junk.payload.desk.garments, []);
+    assert.equal(junk.payload.desk.say.length, 160);
+    // Every model down: a quick 503, and the app falls back to its own rules.
+    globalThis.fetch = async () => new Response('', { status: 500 });
+    assert.equal((await call({ task: 'desk', q: 'Meera ji ka naap', lang: 'hi' })).code, 503);
+  } finally { globalThis.fetch = realFetch; if (oldKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = oldKey; resetRateLimits(); }
 });
