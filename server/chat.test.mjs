@@ -101,16 +101,19 @@ it('specialists see a single utterance and independently return exact evidence w
   const seen=[];
   try {
     const text='Keep the seam inside. Shipping 75.';
+    const models=[];
     globalThis.fetch=async (_url,init)=>{
-      const {messages}=JSON.parse(init.body);
+      const {messages,model}=JSON.parse(init.body);
       seen.push(JSON.parse(messages[1].content));
-      if (messages[0].content.includes('absolute body measurements')) return new Response('',{status:503});
+      models.push((messages[0].content.includes('absolute body measurements')?'m:':messages[0].content.includes('garment construction')?'d:':'b:')+model);
+      if (messages[0].content.includes('absolute body measurements')) return new Response('',{status:400});
       const design=messages[0].content.includes('garment construction');
       const rows=design?[{quote:'Keep the seam inside'},{quote:'made up'}]:[{field:'shipping',quote:'Shipping 75',valueWords:'75'}];
       return Response.json({choices:[{message:{content:JSON.stringify({rows})}}]});
     };
     const rows=await reviewWork(text,['chest'],'fixture');
     assert.equal(seen.length,3);
+    assert.deepEqual(models.sort(),['b:openai/gpt-oss-120b','d:openai/gpt-oss-120b','m:openai/gpt-oss-20b'],'design and billing off the 20b bucket; a 400 is not retried');
     assert.ok(seen.every(s=>s.transcript===text));
     assert.deepEqual(rows,[{role:'design',quote:'Keep the seam inside'},{role:'billing',quote:'Shipping 75',field:'shipping',valueWords:'75'}]);
   } finally {globalThis.fetch=original;resetRateLimits();}
@@ -172,4 +175,22 @@ it('question agent: sends the sentence, garment, field names and slip numbers on
     assert.deepEqual((await call(body)).payload.question, { question: null, field: null, model: 'qwen/qwen3.8-27b' });
     assert.equal((await call({ ...body, fields: 'nope' })).code, 400);
   } finally { globalThis.fetch = realFetch; if (oldKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = oldKey; resetRateLimits(); }
+});
+
+it('a specialist whose model is rate limited gets the other model within its deadline', async () => {
+  const {reviewWork} = await import('../api/ai/_workReview.js');
+  resetRateLimits();
+  const original=globalThis.fetch;
+  const models=[];
+  try {
+    globalThis.fetch=async (_url,init)=>{
+      const {model}=JSON.parse(init.body);
+      models.push(model);
+      if (model==='openai/gpt-oss-120b') return new Response('',{status:429});
+      return Response.json({choices:[{message:{content:JSON.stringify({rows:[{quote:'Keep the seam inside'}]})}}]});
+    };
+    const rows=await reviewWork('Keep the seam inside.',['chest'],'fixture',['design']);
+    assert.deepEqual(models,['openai/gpt-oss-120b','openai/gpt-oss-20b']);
+    assert.deepEqual(rows,[{role:'design',quote:'Keep the seam inside'}]);
+  } finally {globalThis.fetch=original;resetRateLimits();}
 });
