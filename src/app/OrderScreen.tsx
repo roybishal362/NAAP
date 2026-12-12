@@ -621,7 +621,11 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         return;
       }
       const name = reading.name;
-      if (name && nameKey(d.customerName ?? '') !== nameKey(name)) {
+      // A different person, or the same name heard cleaner in the same script: the rules wrote "Seema Aa" for
+      // "Seema ji aa gayi" (one key, "sim"). Never swap scripts for the same name (मीरा stays मीरा).
+      const current = d.customerName ?? '';
+      const devanagari = (s: string) => /[ऀ-ॿ]/u.test(s);
+      if (name && current !== name && (nameKey(current) !== nameKey(name) || devanagari(current) === devanagari(name))) {
         setDraft(x => ({ ...x, customerName: name, customerId: undefined, newCustomer: undefined }));
         conv.current.closeName(); sync();
       }

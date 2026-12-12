@@ -7,7 +7,7 @@
 //  2. This file checks everything it says before anything is applied: the name must be in the words that were
 //     heard, garments must be named in the words, and what Naap speaks is cleaned (female voice, no invented numbers).
 //  3. With no network or no model, the same decision comes from Naap's own rules (offline fallback).
-import { fittingIntroduction } from './dictation.ts';
+import { answerName, fittingIntroduction } from './dictation.ts';
 import { normalize } from './parse.ts';
 import { nameKey } from './translit.ts';
 import { GARMENTS } from './vocab.ts';
@@ -56,7 +56,7 @@ export function groundedName(name: string | undefined | null, heard: string): st
   if (!name) return;
   const clean = name.replace(/\s+/gu, ' ').trim();
   const words = nameKey(clean).split(' ').filter(Boolean);
-  const said = nameKey(heard).split(' ').filter(Boolean);
+  const said = nameKey(heard.replace(/['’]s(?!\p{L})/gu, '')).split(' ').filter(Boolean);
   if (!words.length || words.length > 4) return;
   if (!words.every(w => said.some(s => nearWord(w, s)))) return;
   // A title that slipped through ("Meera ji", "Pooja didi") is not part of her name.
@@ -99,13 +99,71 @@ export function safeLine(line: string | undefined, heard: string): string {
   return text;
 }
 
+// Words that plainly ask the book: a bill, a payment, an order's status, a customer's details.
+const BOOK_WORDS = /(?:^|[\s,.?!।])(?:baaki|baki|बाकी|बाक़ी|bill|bills|बिल|billing|बिलिंग|hisaab|hisab|हिसाब|paise|paisa|पैसे|पैसा|rupaye|rupay|रुपये|रुपए|payment|पेमेंट|diye|दिए|jama|जमा|udhaar|udhar|उधार|advance|एडवांस|ready|रेडी|tayyar|taiyar|तैयार|kab|कब|delivery|डिलीवरी|status|स्टेटस|kahan|कहाँ|कहां|details?|डिटेल|डिटेल्स|phone|फ़ोन|फोन|number|नंबर|address|पता|khata|खाता|bahi|बही|record|रिकॉर्ड|dikhao|dikha|दिखाओ|दिखा|kholo|खोलो|kitna|kitni|kitne|कितना|कितनी|कितने|charge|चार्ज|daam|दाम|rate|रेट|price|total|टोटल|silai|silaai|सिलाई)(?=$|[\s,.?!।])/iu;
+const FITTING_WORDS = /(?<![\p{L}\p{M}])(?:maap|naap|माप|नाप|measurements?|मेजरमेंट|fitting|फिटिंग|silna|silni|silwana|silwani|सिलना|सिलनी|सिलवाना|सिलवानी|banana|banani|बनाना|बनानी|stitch)(?![\p{L}\p{M}])/iu;
+const ARRIVAL = /(?<![\p{L}\p{M}])(?:aa gayi|aa gayin|aa gaye|aa gai|aayi|aayin|aaye|aai|आ गई|आ गईं|आ गए|आई|आईं|आए|naam|नाम|name|baari|bari|बारी|customer|ग्राहक)(?![\p{L}\p{M}])/iu;
+
+/** On the fitting screen a sentence about a garment, a measurement, someone arriving or "naam X" is a fitting,
+ *  unless it plainly asks the book. The model and the rules both read "Sharma aunty ka kurta" and "Seema ji aa gayi,
+ *  blouse" as "show me this customer" and sent the tailor to Ask Naap in the middle of a fitting. */
+export function fittingFirst(intent: DeskIntent, heard: string, garments: string[]): DeskIntent {
+  if (BOOK_INTENTS.includes(intent) && !BOOK_WORDS.test(heard) && (garments.length > 0 || FITTING_WORDS.test(heard) || ARRIVAL.test(heard))) return 'fitting';
+  return intent;
+}
+
+const NOT_NAME = new Set(['ye','yeh','ये','यह','ab','अब','aaj','आज','customer','ग्राहक','mera','meri','mere','मेरा','मेरी','मेरे','unka','unki','unke','उनका','उनकी','उनके',
+  'iska','iski','इसका','इसकी','uska','uski','उसका','उसकी','is','us','naya','nayi','नया','नई','new','ek','एक','take','for','the','a','an','please','namaste','नमस्ते',
+  'hello','haan','हाँ','ok','okay','ठीक','theek','chalo','चलो','hum','ham','हम','main','मैं','aap','आप','hai','है','naap','नाप','maap','माप','lena','लेना',
+  'measure','measuring','stitch','stitching','make','making','get','start','open','do','please','now','next','kya','क्या','likho','likh','लिखो','लिख',
+  'aa','aaya','aayi','aayin','aaye','aai','gaya','gayi','gayin','gaye','gai','आ','आया','आई','आईं','आए','गया','गई','गईं','गए','hain','हैं']);
+const TITLE = /^(?:ji|जी|aunty|auntie|आंटी|didi|दीदी|bhaiya|भैया|bhai|भाई|madam|मैडम|uncle|अंकल|bhabhi|भाभी|sir|सर|sahab|साहब|behen|बहन)$/iu;
+const W = '[\\p{L}\\p{M}]+';
+const TITLES = '(?:ji|जी|aunty|auntie|आंटी|didi|दीदी|bhaiya|भैया|bhai|भाई|madam|मैडम|uncle|अंकल|bhabhi|भाभी|sir|सर|sahab|साहब)';
+// "Guddi ki mummy ka blouse": the customer is the mother, known in the shop by her child's name (nickname memory).
+const RELATIVE = new RegExp(`(${W}(?: ${W})?) (?:${TITLES} )?(ki|ke|ka|की|के|का) (mummy|mumy|mammi|mami|maa|मम्मी|माँ|मां|mother|papa|पापा|pitaji|पिताजी|father|beti|बेटी|beta|बेटा|bahu|बहू|saas|सास|dadi|दादी|nani|नानी|chachi|चाची|mausi|मौसी|bua|बुआ|bhabhi|भाभी|didi|दीदी|behen|बहन|wife|वाइफ|biwi|बीवी|husband) (?:${TITLES} )?(?:ka|ki|ke|ne|का|की|के|ने)(?: |$)`, 'iu');
+const OWNER = [
+  new RegExp(`(?:naam|name|नाम)(?: (?:hai|है|is))? (${W}(?: ${W})?)`, 'iu'),
+  new RegExp(`^(?:ye|yeh|ये|यह) (${W}(?: ${W})?) (?:${TITLES} )?(?:hain|hai|हैं|है)`, 'iu'),
+  new RegExp(`(?:new customer|naya customer|nayi customer|नया ग्राहक|नई ग्राहक|customer|ग्राहक) (${W}(?: ${W})?)$`, 'iu'),
+  new RegExp(`^(${W}(?: ${W})?) (?:ji|जी)$`, 'iu'),
+  new RegExp(`(${W}(?: ${W})?) (?:${TITLES} )?(?:aa gayi|aa gayin|aa gaye|aa gai|aayi|aayin|aaye|aai|आ गई|आ गईं|आ गए|आई|आईं|आए)`, 'iu'),
+  new RegExp(`(\\p{Lu}${W}(?: \\p{Lu}${W})?)['’]s(?!\\p{L})`, 'u'),
+  new RegExp(`(?:^| )for (\\p{Lu}${W}(?: \\p{Lu}${W})?)`, 'u'),
+  new RegExp(`(${W}(?: ${W})?) (?:${TITLES} )?(?:ka|ki|ke|ne|का|की|के|ने)(?: |$)`, 'iu'),
+];
+
+/** Offline: whose garment it is, from the shapes a tailor uses ("naam Meera", "Seema ji aa gayi", "Meera's",
+ *  "for Meera", "Sharma aunty ka kurta"). Only a name every word of which was heard; titles and fillers dropped. */
+export function spokenOwner(heard: string): string | undefined {
+  for (const clause of heard.split(/[,.!?।]+/u).map(c => c.trim()).filter(Boolean)) {
+    const rel = clause.match(RELATIVE);
+    if (rel) {
+      const who = rel[1].split(' ').filter(w => !NOT_NAME.has(w.toLowerCase()) && !TITLE.test(w)).join(' ');
+      const base = who && groundedName(answerName(who), heard);
+      if (base) return `${base} ${rel[2]} ${rel[3]}`;
+    }
+    for (const re of OWNER) {
+      const m = clause.match(re);
+      if (!m) continue;
+      let words = m[1].split(' ').filter(Boolean);
+      while (words.length && NOT_NAME.has(words[0].toLowerCase())) words = words.slice(1);
+      while (words.length > 1 && (TITLE.test(words[words.length - 1]) || NOT_NAME.has(words[words.length - 1].toLowerCase()))) words = words.slice(0, -1);
+      if (words.length > 1 && /^(?:mrs|mr|miss|ms|dr|श्रीमती|श्री)\.?$/iu.test(words[0])) words = words.slice(1);
+      if (!words.length || words.some(w => NOT_NAME.has(w.toLowerCase()) || TITLE.test(w) || heardGarments(w).length > 0)) continue;
+      const name = groundedName(answerName(words.join(' ')), heard);
+      if (name) return name;
+    }
+  }
+}
+
 /** Check the model's reading against the words that were heard. Anything unproven is dropped, not guessed. */
 export function checkDesk(raw: unknown, heard: string): DeskReading | undefined {
   if (!raw || typeof raw !== 'object') return;
   const r = raw as Record<string, unknown>;
-  const intent = INTENTS.includes(r.intent as DeskIntent) ? r.intent as DeskIntent : 'unclear';
-  const name = groundedName(typeof r.name === 'string' ? r.name : undefined, heard);
   const said = heardGarments(heard);
+  const intent = fittingFirst(INTENTS.includes(r.intent as DeskIntent) ? r.intent as DeskIntent : 'unclear', heard, said);
+  const name = groundedName(typeof r.name === 'string' ? r.name : undefined, heard);
   // A garment the model names but nobody said (कुर्ती heard, "kurta" returned) loses to the words themselves.
   const garments = said.length ? said : (Array.isArray(r.garments) ? r.garments : []).filter((g): g is string => typeof g === 'string' && said.includes(g));
   // Only a question when she is unsure is the model's own wording; confirmations use Naap's fixed lines (deskReply).
@@ -124,6 +182,17 @@ export async function askDesk(text: string, lang: Lang, signal: AbortSignal): Pr
   } catch { return; }
 }
 
+/** Offline: a question for the book the intent rules did not place ("Geeta ji ka bill banao", "Meera ji ne 500 diye").
+ *  A sentence that also talks about a fitting (naap, silna, a garment being made) stays a fitting. */
+function bookQuestion(text: string): DeskIntent | undefined {
+  if (!BOOK_WORDS.test(text) && !/(?:billing|बिलिंग|hisaab|hisab|हिसाब)/iu.test(text)) return;
+  if (FITTING_WORDS.test(text)) return;
+  if (/[0-9०-९]/u.test(text) && /(?:diye|दिए|jama|जमा|payment|पेमेंट)/iu.test(text)) return 'payment';
+  if (/(?:baaki|baki|बाकी|बाक़ी|bill|bills|बिल|billing|बिलिंग|hisaab|hisab|हिसाब|kitna|कितना|udhaar|udhar|उधार)/iu.test(text)) return 'billing';
+  if (/(?:ready|रेडी|tayyar|taiyar|तैयार|kab|कब|delivery|डिलीवरी|status|स्टेटस|kahan|कहाँ|कहां)/iu.test(text)) return 'status';
+  if (/(?:details?|डिटेल|phone|फ़ोन|फोन|number|नंबर|address|पता)/iu.test(text)) return 'customer';
+}
+
 /** The same decision from Naap's own rules, for when there is no network or no model. */
 export function rulesDesk(text: string, orders: Order[]): DeskReading | undefined {
   const intro = fittingIntroduction(text);
@@ -131,10 +200,14 @@ export function rulesDesk(text: string, orders: Order[]): DeskReading | undefine
   const intent = understand(text, orders);
   const name = 'name' in intent ? intent.name : undefined;
   const map: Partial<Record<typeof intent.kind, DeskIntent>> = { balance: 'billing', where: 'status', list: 'status', brief: 'status', pay: 'payment', customer: 'customer', choices: 'customer', set: 'status', money: 'billing' };
-  const kind = map[intent.kind];
-  if (kind) return { intent: kind, name, garments: [], say: '', source: 'rules' };
   const garments = heardGarments(text);
-  if (garments.length) return { intent: 'fitting', garments, say: '', source: 'rules' };
+  const kind = map[intent.kind] && fittingFirst(map[intent.kind]!, text, garments) || bookQuestion(text);
+  if (kind && kind !== 'fitting') return { intent: kind, name: name ?? spokenOwner(text), garments: [], say: '', source: 'rules' };
+  // A fitting: the name as she said it ("Anjali Verma"), never the closest name in the book ("Anjali Shrivastava").
+  if (kind || garments.length || FITTING_WORDS.test(text) || ARRIVAL.test(text)) {
+    const owner = spokenOwner(text);
+    if (kind || garments.length || owner) return { intent: 'fitting', name: owner, garments, say: '', source: 'rules' };
+  }
 }
 
 /** What the phone's own book knew. `offered`: this customer's last fit of this garment is on screen as a suggestion. */

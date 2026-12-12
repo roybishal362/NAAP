@@ -124,3 +124,40 @@ it('memory: a nickname finds the record to confirm; repeated fits count once; th
   assert.equal(lastFit(1, orders, 'blouse')?.order, 15);
   assert.equal(lastFit(1, orders, 'kurti'), undefined);
 });
+
+it('a sentence about a garment stays a fitting: the model and the rules both read it as a customer lookup', () => {
+  for (const [said, name] of [['Sharma aunty ka kurta', 'Sharma'], ['Seema ji aa gayi, blouse', 'Seema'], ['customer ka naam Meera hai', 'Meera'],
+    ['Anjali Verma ka salwar suit', 'Anjali Verma'], ['naap lena hai Anjali ka', 'Anjali'], ['नेहा जी आई हैं', 'नेहा'], ['Ab Rekha ji ki baari hai', 'Rekha']]) {
+    const r = rulesDesk(said, [])!;
+    assert.equal(r.intent, 'fitting', said);
+    assert.equal(r.name, name, said);
+    assert.equal(checkDesk({ intent: 'customer', name, garments: [] }, said)!.intent, 'fitting', said);
+  }
+  // "Meera's" grounds "Meera" (the model's answer was dropped before, leaving the parser's "Take Meera")
+  assert.equal(rulesDesk("Take Meera's blouse measurement", [])!.name, 'Meera');
+  assert.equal(checkDesk({ intent: 'fitting', name: 'Meera' }, "Take Meera's blouse measurement")!.name, 'Meera');
+  // the customer is the mother, known by her child's name
+  assert.equal(rulesDesk('Guddi ki mummy ka blouse', [])!.name, 'Guddi ki mummy');
+  assert.equal(rulesDesk('गुड्डी की मम्मी का ब्लाउज़', [])!.name, 'गुड्डी की मम्मी');
+  assert.equal(rulesDesk('Sonam ki didi ka lehenga', [])!.name, 'Sonam ki didi');
+});
+
+it('book questions still go to the book, with the name as said', () => {
+  assert.equal(checkDesk({ intent: 'customer', name: 'Ritu' }, 'Ritu ji ka phone number')!.intent, 'customer');
+  assert.equal(checkDesk({ intent: 'status', name: 'Neha' }, 'Neha ka lehenga ready hai?')!.intent, 'status');
+  assert.equal(checkDesk({ intent: 'billing', name: 'Shabana' }, 'Shabana ji ki billing dikhao')!.intent, 'billing');
+  const read = (s: string) => { const r = rulesDesk(s, [])!; return [r.intent, r.name]; };
+  assert.deepEqual(read('Kamla ji ne 300 de diye'), ['payment', 'Kamla']);
+  assert.deepEqual(read('Ritu ka hisaab'), ['billing', 'Ritu']);
+  assert.deepEqual(read('Geeta ji ka bill banao'), ['billing', 'Geeta']);
+  assert.deepEqual(read('Ritu ka order kab milega'), ['status', 'Ritu']);
+  // a price question is not someone arriving ("aai" inside "silaai"), and money words keep the book
+  assert.equal(checkDesk({ intent: 'billing', name: 'Meera' }, 'Meera ji ki silaai kitni hui')!.intent, 'billing');
+  assert.equal(checkDesk({ intent: 'billing', name: 'Rahul' }, 'Rahul bhaai ka pant kitne ka hai')!.intent, 'billing');
+  // no name is better than a wrong one
+  assert.equal(rulesDesk('customer aayi hai', [])?.name, undefined);
+  assert.equal(rulesDesk('naya customer aa gaya, blouse', [])!.name, undefined);
+  assert.equal(rulesDesk('blouse ka gala deep rakhna', [])!.name, undefined);
+  assert.equal(rulesDesk('accha, blouse ka naap', [])!.name, undefined);
+  assert.equal(rulesDesk('pichla naap lo', []), undefined);
+});
