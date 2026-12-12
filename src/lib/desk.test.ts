@@ -71,6 +71,8 @@ it('replies: confirmation, memory, and the next question', () => {
   assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, offered: true, twoMatches: false }), 'Meera जी का ब्लाउज़। पिछली बार का नाप मिल गया।');
   assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'hi', { returning: true, twoMatches: false }), 'Meera जी का ब्लाउज़। ये पुराने ग्राहक हैं। पहला नाप बताइए।');
   assert.equal(deskReply({ ...r, garments: ['blouse'] }, 'en'), "Meera's blouse. Tell me the first measurement.");
+  assert.equal(deskReply({ ...r, name: 'कविता', garments: ['kurti'] }, 'hi'), 'कविता जी की कुर्ती। पहला नाप बताइए।', 'की with a feminine garment');
+  assert.match(deskReply({ ...r, name: 'Farhan', garments: ['shirt'] }, 'hi'), /^Farhan जी की शर्ट।/);
   assert.match(deskReply(r, 'en', { returning: true, twoMatches: true }), /last four digits/);
   assert.equal(deskReply({ ...r, say: 'मीरा जी, कौन सा कपड़ा बनाना है?' }, 'hi'), 'मीरा जी, कौन सा कपड़ा बनाना है?');
   const a = deskGreeting('hi'), b = deskGreeting('hi');

@@ -1,0 +1,89 @@
+/* Naap Call: the voice side of a fitting is black glass with a brass edge, like the mark; the slip stays ivory paper.
+   Loaded after voiceCapture.css (this screen is a lazy chunk), so these rules win without !important where possible. */
+
+/* The call side: charcoal with a soft light from the top corner, and a brass hairline where it meets the slip. */
+.nx .capture-layout {
+  background-color: var(--char, #232427);
+  background-image: radial-gradient(46rem 34rem at -6% -8%, rgb(255 255 255 / .075), transparent 62%), linear-gradient(170deg, #2b2c30 0%, #1d1e21 64%, #1a1b1e 100%);
+}
+@media (min-width: 600px) {
+  .nx .capture-layout .capture-head { box-shadow: inset -1px 0 0 rgb(166 129 73 / .7); min-height: 100dvh; }
+}
+.nx .capture-layout .capture-paper {
+  background:
+    radial-gradient(50rem 30rem at 110% -6%, rgb(220 224 221 / .85), transparent 62%),
+    var(--ivory, #f8f6ef);
+  box-shadow: inset 0 1px 0 rgb(166 129 73 / .45);
+}
+
+/* Round buttons on the call side (close, keyboard): glossy charcoal, brass ring, brass icon. */
+.nx .capture-head button.bg-ink-line {
+  background-color: #2a2b2f; background-image: var(--gloss);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px rgb(166 129 73 / .85), 0 8px 16px -10px #000;
+  color: var(--gold-hi, #cfbb9c);
+}
+
+/* What Naap heard and what she said: a pane of dark glass, edged in brass. */
+.nx .capture-head .voice-transcript {
+  margin-top: 12px; padding: 12px 16px; border: 1px solid rgb(166 129 73 / .55); border-radius: 14px;
+  background: linear-gradient(180deg, rgb(255 255 255 / .08), rgb(255 255 255 / .025));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .09), 0 16px 30px -20px rgb(0 0 0 / .8);
+}
+.nx .capture-head .voice-transcript-title { color: var(--gold-hi, #cfbb9c); letter-spacing: .01em; }
+
+/* The slip card on the call side: ivory paper with a brass edge and a real shadow. */
+.nx .capture-head .measure-board {
+  background: linear-gradient(180deg, #fffdf8, #f7f3ea);
+  border: 1px solid rgb(166 129 73 / .6);
+  box-shadow: inset 0 1px 0 #fff, 0 22px 40px -24px rgb(0 0 0 / .85), 0 2px 6px rgb(0 0 0 / .25);
+}
+.nx .capture-head .measure-board h2 { font-family: var(--serif, Georgia, serif); font-weight: 400; font-size: 22px; }
+
+/* Typing line: dark glass, brass edge; the send button is brass. */
+.nx .capture-head .cmd-row input {
+  background: rgb(255 255 255 / .06); color: var(--ivory, #f8f6ef);
+  border: 1px solid rgb(166 129 73 / .55); box-shadow: inset 0 1px 2px rgb(0 0 0 / .35);
+}
+.nx .capture-head .cmd-row input:focus { border-color: var(--gold-hi, #cfbb9c); outline: none; box-shadow: 0 0 0 3px rgb(207 187 156 / .25); }
+.nx .capture-head .cmd-row button[type=submit]:not(:disabled) {
+  background-image: linear-gradient(180deg, #e2cfa6 0%, #c9a96f 55%, #b48f56 100%); color: var(--char, #232427);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 0 0 0 1px rgb(133 106 64 / .6);
+}
+.nx .capture-head .cmd-eg button { border-color: rgb(166 129 73 / .45); color: var(--gold-hi, #cfbb9c); }
+
+/* The dock: frosted ivory over the slip; the mic is the call button. */
+.nx .order-dock.fitting-dock {
+  background: rgb(248 246 239 / .84); backdrop-filter: blur(14px) saturate(1.2);
+  border-top: 0; box-shadow: inset 0 1px 0 rgb(166 129 73 / .4), 0 -10px 24px -18px rgb(35 36 39 / .35);
+}
+.nx .voice-dock-mic {
+  min-height: 56px; padding: 0 22px; border-radius: 999px; color: var(--gold-hi, #cfbb9c);
+  background-color: var(--char, #232427); background-image: var(--gloss);
+  box-shadow: var(--e-black);
+}
+.nx .voice-dock-mic[aria-pressed=true] { animation: callring 1.6s var(--ease-out, ease-out) infinite; }
+@keyframes callring {
+  0% { box-shadow: 0 0 0 0 rgb(207 187 156 / .6), var(--e-black); }
+  100% { box-shadow: 0 0 0 14px rgb(207 187 156 / 0), var(--e-black); }
+}
+/* "Done, read back": brass, like the edge of the mark. */
+.nx .order-dock button.bg-tape {
+  min-height: 56px;
+  background-image: linear-gradient(180deg, #e6d4ad 0%, #cdae76 55%, #b8935a 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), inset 0 0 0 1px rgb(133 106 64 / .55), 0 12px 20px -12px rgb(133 106 64 / .85);
+}
+.nx .order-dock button.bg-tape:disabled { background-image: none; box-shadow: inset 0 0 0 1px rgb(166 129 73 / .35); }
+
+/* Status dot while listening: brass, not alarm red (red stays for "late"). */
+.nx .capture-head .bg-red { background-color: var(--gold-hi, #cfbb9c) !important; box-shadow: 0 0 0 3px rgb(207 187 156 / .3) !important; }
+
+/* The call, line by line: a small tag says who is speaking. Naap's tag is brass, like her mark. */
+.nx .call-pane :is(.call-you, .call-naap) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: baseline; margin: 8px 0 4px; }
+.nx .call-pane :is(.call-you, .call-naap) > b {
+  font-size: 12px; line-height: 20px; font-weight: 700; letter-spacing: .06em; padding: 0 9px; border-radius: 999px; white-space: nowrap;
+}
+.nx .call-pane .call-you > b { color: rgb(248 246 239 / .75); box-shadow: inset 0 0 0 1px rgb(248 246 239 / .3); }
+.nx .call-pane .call-naap > b { color: var(--char, #232427); background-image: linear-gradient(180deg, #e6d4ad, #c9a96f); box-shadow: inset 0 1px 0 rgb(255 255 255 / .5); }
+.nx .call-pane .call-naap > span { color: #f4ecd9; font-size: 20px; line-height: 1.45; }
+.nx .call-pane .call-you > span { color: rgb(248 246 239 / .92); }
+.nx .call-pane .voice-partial > span { font-style: italic; color: rgb(248 246 239 / .6); }

@@ -26,6 +26,7 @@ import { Ask } from './ui/Ask.tsx';
 import type { Screen, Shop } from './ui/types.ts';
 import type { Lang } from './lib/format.ts';
 import './ui/naap.css';
+import './ui/luxe.css';
 import { localDay } from './lib/schedule.ts';
 import { fromUrl, toUrl } from './lib/routes.ts';
 import { nm } from './lib/names.ts';

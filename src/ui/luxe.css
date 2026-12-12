@@ -1,0 +1,116 @@
+/* =====================================================================
+   Naap · the mark's own look. The logo is a charcoal N with a thin brass edge on ivory, a sage ring behind it.
+   GLOSSY CHARCOAL ACTS (buttons, the mic, the rail) · A BRASS HAIRLINE IS NAAP'S EDGE ·
+   FROSTED IVORY GLASS IS WHAT YOU READ (cards) · SERIF IS THE VOICE OF THE MARK (wordmark and headings).
+   Status colours (ready / due / late) and the dashed "chalk" for proposals keep their meaning untouched.
+   Blur only where content scrolls under a bar: cards are translucent without it, so tablets stay smooth.
+   ===================================================================== */
+@import "@fontsource/tiro-devanagari-hindi/devanagari-400.css";
+
+:root, .nx {
+  --ivory: #f8f6ef; --char: #232427; --char-hi: #303136; --char-lo: #1b1c1f;
+  --gold: #a68149; --gold-hi: #cfbb9c; --gold-lo: #856a40; --sage: #dce0dd; --sage-2: #bdc3c2;
+  --paper: #f8f6ef;
+  --serif: "Baskervville", "Tiro Devanagari Hindi", "Iowan Old Style", Georgia, serif;
+  --gloss: linear-gradient(180deg, rgb(255 255 255 / .15) 0%, rgb(255 255 255 / .04) 48%, rgb(0 0 0 / .14) 100%);
+  --e-black: inset 0 1px 0 rgb(255 255 255 / .16), inset 0 0 0 1px rgb(166 129 73 / .95), 0 10px 20px -10px rgb(20 20 22 / .62), 0 2px 5px rgb(20 20 22 / .14);
+  --glass: rgb(255 255 255 / .72);
+  --glass-solid: rgb(255 254 250 / .95);
+  --glass-line: rgb(166 129 73 / .34);
+  --e-glass: inset 0 1px 0 rgb(255 255 255 / .95), 0 18px 36px -22px rgb(35 36 39 / .32), 0 2px 6px -3px rgb(35 36 39 / .10);
+  --e-float: 0 18px 40px -16px rgb(35 36 39 / .30), 0 2px 8px rgb(35 36 39 / .08);
+}
+
+/* Ivory with the mark's sage ring as light at one corner and warm brass at the other: depth for the glass. */
+.nx {
+  background:
+    radial-gradient(60rem 34rem at 108% -8%, rgb(220 224 221 / .9), transparent 62%),
+    radial-gradient(46rem 30rem at -14% 104%, rgb(207 187 156 / .32), transparent 64%),
+    var(--ivory);
+}
+
+/* ---- Glossy charcoal with a brass edge: everything that acts ---- */
+.nx .btn-primary, .nx .ask-mic, .nx .toast, .nx button.bg-ink, .nx a.bg-ink,
+.nx .wk button[aria-pressed=true], .nx .langsw button[aria-pressed="true"] {
+  background-color: var(--char) !important;
+  background-image: var(--gloss) !important;
+  box-shadow: var(--e-black) !important;
+}
+.nx .btn-primary:hover, .nx button.bg-ink:hover { background-color: var(--char-hi) !important; }
+.nx .btn-primary:active, .nx button.bg-ink:active { background-image: linear-gradient(180deg, rgb(0 0 0 / .18), rgb(255 255 255 / .04)) !important; }
+.nx .ask-mic { color: var(--gold-hi) !important; }
+.nx .ask-mic.live { box-shadow: 0 0 0 3px var(--gold-hi), var(--e-black) !important; }
+.nx .wk button[aria-pressed=true] { box-shadow: var(--e-black), inset 0 -3px var(--gold-hi) !important; }
+.nx .bnav .fab, .nx .rail button.fit .fab {
+  background-color: var(--char) !important; background-image: var(--gloss) !important; color: var(--gold-hi) !important;
+  box-shadow: 0 0 0 4px var(--ivory), var(--e-black) !important;
+}
+.nx .rail button.fit .fab { box-shadow: var(--e-black) !important; }
+.nx .toast { color: var(--ivory); }
+.nx .toast .count { background: var(--gold-hi); }
+
+/* Secondary buttons: ivory glass with the brass hairline. */
+.nx .btn-secondary { background: var(--glass-solid) !important; box-shadow: inset 0 0 0 1px rgb(166 129 73 / .55), 0 4px 10px -8px rgb(35 36 39 / .35); }
+.nx .btn-secondary:hover { background: #fff !important; box-shadow: inset 0 0 0 1px var(--gold), 0 6px 14px -8px rgb(35 36 39 / .4); }
+
+/* ---- The rail and the dark covers: black glass, brass edge ---- */
+@media (min-width: 600px) {
+  .nx .rail {
+    background-color: var(--char) !important;
+    background-image: radial-gradient(18rem 20rem at 0% 0%, rgb(255 255 255 / .07), transparent 70%), linear-gradient(180deg, #2c2d31, #1c1d20) !important;
+    box-shadow: inset -1px 0 0 rgb(166 129 73 / .7);
+  }
+  .nx .rail button[aria-current="page"] { background: rgb(255 255 255 / .07) !important; color: var(--gold-hi) !important; box-shadow: inset 0 0 0 1px rgb(166 129 73 / .55) !important; }
+}
+.nx .onb-cover, .nx .firstrun .fr-hero {
+  background-color: var(--char);
+  background-image: radial-gradient(40rem 30rem at 18% -10%, rgb(255 255 255 / .08), transparent 62%), linear-gradient(160deg, #2c2d31 0%, #1b1c1f 78%);
+  box-shadow: inset -1px 0 0 rgb(166 129 73 / .75), inset 0 -1px 0 rgb(166 129 73 / .45);
+}
+/* The wordmark: serif like the N, ivory, with a brass rule. */
+.nx .onb-cover h1 { font-family: var(--serif); font-weight: 400; letter-spacing: .005em; color: var(--ivory); }
+.nx .onb-cover h1::after { content: ''; display: block; width: 72px; height: 1px; margin-top: 14px; background: linear-gradient(90deg, var(--gold), rgb(166 129 73 / 0)); }
+
+/* ---- Frosted ivory glass: what you read ---- */
+.nx :is(.card, .rows, .bcard, .fr-card, .tblwrap, .ask, .omni, .search) {
+  background-color: var(--glass) !important;
+  border-color: var(--glass-line) !important;
+  box-shadow: var(--e-glass);
+}
+.nx .kpis { background-color: var(--glass) !important; border-color: var(--glass-line) !important; box-shadow: var(--e-glass); }
+/* Panels that slide over content stay nearly solid (text behind must not show through), blurred and edged. */
+.nx :is(.sheet, .drawer) { background-color: var(--glass-solid) !important; box-shadow: inset 0 0 0 1px var(--glass-line), var(--e-float); backdrop-filter: blur(16px) saturate(1.15); }
+.nx .topbar { background: rgb(248 246 239 / .82) !important; backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 -1px 0 rgb(166 129 73 / .30); }
+@media (max-width: 599.98px) {
+  .nx .bnav { background: rgb(248 246 239 / .86) !important; backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 1px 0 rgb(166 129 73 / .35); }
+}
+.nx .proposal { box-shadow: var(--e-glass); }
+
+/* ---- Serif headings, like the mark (Devanagari in Tiro, Latin in Baskervville) ---- */
+.nx :is(.t-display, .page-heading h1, .pagehead h1, .fr-hero h1, .queue-heading h2, .shophead b:first-child) {
+  font-family: var(--serif); font-weight: 400; letter-spacing: 0;
+}
+.nx:lang(hi) .desk-heading h1 { font-family: var(--serif); font-weight: 400; letter-spacing: 0; }
+.nx .pagehead.desk-heading { border-bottom-color: rgb(166 129 73 / .45); }
+.nx .shophead { border-bottom-color: rgb(166 129 73 / .35); }
+
+/* Focus stays charcoal (a brass ring is too faint on ivory for a tailor in a bright shop). */
+/* The shop's name and the day's section headings speak in the mark's serif too. */
+.nx .side .shop .nm { font-family: var(--serif); font-weight: 400; font-size: 19px; line-height: 24px; letter-spacing: 0; }
+.nx .side .shop { border-bottom-color: rgb(166 129 73 / .45) !important; }
+.nx .sec-h h2 { font-family: var(--serif); font-weight: 400; font-size: 20px; letter-spacing: 0; }
+.nx .day-summary > summary { color: var(--ink-2); }
+/* On the charcoal side panel the main action is brass, like the edge of the mark. */
+@media (min-width: 1200px) {
+  .nx .side .btn-primary {
+    background-color: var(--gold-hi) !important;
+    background-image: linear-gradient(180deg, #e6d4ad 0%, #cdae76 55%, #b8935a 100%) !important;
+    color: var(--char) !important;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), inset 0 0 0 1px rgb(133 106 64 / .55), 0 10px 20px -12px rgb(0 0 0 / .85) !important;
+  }
+  .nx .side {
+    background-image: radial-gradient(22rem 26rem at 0% 0%, rgb(255 255 255 / .07), transparent 70%), linear-gradient(180deg, #2c2d31, #1c1d20) !important;
+    box-shadow: inset -1px 0 0 rgb(166 129 73 / .7);
+  }
+  .nx .side nav button[aria-current="page"] { background: rgb(255 255 255 / .07) !important; color: var(--gold-hi) !important; box-shadow: inset 0 0 0 1px rgb(166 129 73 / .55) !important; }
+}

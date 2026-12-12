@@ -10,6 +10,7 @@ import { LiveSlip } from './LiveSlip.tsx';
 import { decisionLine, makeNote, recordPocket } from '../lib/decisions.ts';
 import { designWithPhoto } from '../lib/photos.ts';
 import './voiceCapture.css';
+import './callTheme.css';
 import { MeasurementBoard } from './MeasurementBoard.tsx';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { nameKey, replyLanguage, screenSpeech, screenName } from '../lib/translit.ts';
@@ -990,12 +991,13 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         <strong>{lang==='hi'?'कौन सा पुराना नाप?':'Which past fit?'}</strong>
         {fitMenu.fits.map((f,i)=><button type="button" key={i} onClick={()=>handleText(String(i+1))}>{i+1}. {describeFit(f,lang)}</button>)}
       </section>}
-      {(micOn || lastHeard || interim || unspoken || fitPrompt) && <section className="voice-transcript mx-5 mt-3" aria-label={lang==='hi'?'बोले हुए शब्द':'Transcript'}>
-        <div className="voice-transcript-title">{lang==='hi'?'बोले हुए शब्द':'Transcript'}{interim && <small>{lang==='hi'?'सुन रहे हैं…':'Live…'}</small>}</div>
-        <p className={interim?'voice-partial':''}>{screenSpeech(interim || lastHeard || '',lang) || (lang==='hi'?'माइक पर बोलें। आपके शब्द यहाँ दिखेंगे।':'Speak into the microphone. Your words will appear here.')}</p>
+      {(micOn || lastHeard || interim || unspoken || fitPrompt) && <section className="voice-transcript call-pane mx-5 mt-3" aria-label={lang==='hi'?'बोले हुए शब्द':'Transcript'}>
+        <div className="voice-transcript-title">{micOn ? (lang==='hi'?'Naap से बात चल रही है':'On a call with Naap') : (lang==='hi'?'बोले हुए शब्द':'Transcript')}{interim && <small>{lang==='hi'?'सुन रही हूँ…':'Live…'}</small>}</div>
+        {/* A call: the tailor's words, then Naap's answer under them. Before anything is heard, only Naap's greeting shows. */}
+        {(interim || lastHeard || !fitPrompt) && <p className={'call-you'+(interim?' voice-partial':'')}><b>{lang==='hi'?'आप':'You'}</b><span>{screenSpeech(interim || lastHeard || '',lang) || (lang==='hi'?'माइक पर बोलें। आपके शब्द यहाँ दिखेंगे।':'Speak into the microphone. Your words will appear here.')}</span></p>}
         {(heard.length>1 || lastHeard && screenSpeech(lastHeard,lang)!==lastHeard) && <details><summary>{lang==='hi'?'पूरी बातचीत':'Full transcript'} ({heard.length})</summary>
           <ol>{heard.map((line,i)=><li key={i}>{line}</li>)}</ol></details>}
-        {fitPrompt && <p role="status">{fitPrompt}</p>}
+        {fitPrompt && <p role="status" className="call-naap"><b>Naap</b><span>{fitPrompt}</span></p>}
         {unspoken && <div role="status"><small>{lang==='hi'?'आवाज़ उपलब्ध नहीं है':'Voice unavailable'}</small><p>{screenSpeech(unspoken,lang)}</p>
           <button className="text-button" type="button" onClick={()=>void say(unspoken)}>{lang==='hi'?'फिर सुनें':'Retry voice'}</button></div>}
       </section>}
@@ -1018,8 +1020,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
             <p className="text-[19px] font-bold leading-snug">{lang === 'hi' ? 'किसका ऑर्डर है?' : 'Whose order is this?'}</p>
             <p className="mt-0.5 text-[15px] text-ink-3">{lang === 'hi' ? 'ग्राहक का नाम बोलिए, या यहाँ लिखिए।' : 'Say the customer’s name, or type it here.'}</p>
             <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => setEdit({ kind: 'meta', key: 'customerName' })} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'नाम लिखें' : 'Type name'}</button>
-              <button type="button" onClick={() => { conv.current.closeName(); sync(); void review(); }} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'बिना नाम आगे' : 'Skip'}</button>
+              <button type="button" onClick={() => setEdit({ kind: 'meta', key: 'customerName' })} className="h-14 rounded-md text-center bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'नाम लिखें' : 'Type name'}</button>
+              <button type="button" onClick={() => { conv.current.closeName(); sync(); void review(); }} className="h-14 rounded-md text-center text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'बिना नाम आगे' : 'Skip'}</button>
             </div>
           </div>
         )}
@@ -1035,8 +1037,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
               <span className="num text-ink-3 line-through">{fmtNum(proposal.change.from)}″</span><span aria-hidden="true">→</span><span className="num text-[#2B4FB8]">{fmtNum(proposal.change.to)}″</span></p>}
             <div className="mt-3 grid grid-cols-2 gap-2.5">
               <button type="button" onClick={() => { const step = conv.current.acceptProposal(draftRef.current, proposal, phaseRef.current); const nd = withLog(draftRef.current, step.draft, 'voice'); draftRef.current = nd; setDraft(nd); if (step.landed) setLanded(step.landed); setProposal(undefined); sync(); }}
-                className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'यही लगाएँ' : 'Apply it'}</button>
-              <button type="button" onClick={() => { conv.current.dismissProposal(); sync(); }} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'रहने दें' : 'Leave it'}</button>
+                className="h-14 rounded-md text-center bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'यही लगाएँ' : 'Apply it'}</button>
+              <button type="button" onClick={() => { conv.current.dismissProposal(); sync(); }} className="h-14 rounded-md text-center text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'रहने दें' : 'Leave it'}</button>
             </div>
           </div>
         )}
@@ -1046,13 +1048,13 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
             <div className="flex items-center gap-2 text-[15px] font-bold text-red"><Icon name="alert" size={18} />{lang === 'hi' ? 'नाप जाँच' : 'Naap Check'}</div>
             <p className="mt-1 text-[18px] font-semibold leading-snug">{issuePrompt(issue, lang, draft.customerName)}</p>
             <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => { conv.current.confirmIssue(draftRef.current); sync(); }} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, सही है' : 'Yes, correct'}</button>
+              <button type="button" onClick={() => { conv.current.confirmIssue(draftRef.current); sync(); }} className="h-14 rounded-md text-center bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, सही है' : 'Yes, correct'}</button>
               <button type="button" onClick={() => { const nd = structuredClone(draft);
                 if (issue.prev !== undefined) nd.items[issue.item].measurements[issue.key] = issue.prev;
                 else delete nd.items[issue.item].measurements[issue.key];
                 conv.current.context = {item:issue.item,field:issue.key,awaiting:true};
                 conv.current.nextIssue(); const logged = withLog(draftRef.current, nd, 'tap'); draftRef.current = logged; setDraft(logged); sync(); }}
-                className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{issue.prev !== undefined ? (lang === 'hi' ? `पुराना रखो (${issue.prev})` : `Keep ${issue.prev}`) : (lang === 'hi' ? 'फिर बोलूँगी' : 'I will repeat')}</button>
+                className="h-14 rounded-md text-center text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{issue.prev !== undefined ? (lang === 'hi' ? `पुराना रखो (${issue.prev})` : `Keep ${issue.prev}`) : (lang === 'hi' ? 'फिर बोलूँगी' : 'I will repeat')}</button>
             </div>
           </div>
         )}
@@ -1063,8 +1065,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
             <div className="flex items-center gap-2 text-[15px] font-bold"><Icon name="check" size={17} />{lang === 'hi' ? 'Naap ने यह सुना' : 'Naap heard'}</div>
             <p className="mt-1 text-[20px] font-semibold leading-snug">{asked.map(a => `${fieldLabel(a.key, lang)} ${fmtNum(draft.items[a.item]?.measurements[a.key] ?? a.value)}″`).join(' · ')}</p>
             <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={() => { conv.current.approveAsked(draftRef.current); earcon.tick(); sync(); }} className="h-14 rounded-md bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, लिखो' : 'Yes, write it'}</button>
-              <button type="button" onClick={() => handleText(lang === 'hi' ? 'नहीं' : 'no')} className="h-14 rounded-md text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'बदलना है' : 'Change it'}</button>
+              <button type="button" onClick={() => { conv.current.approveAsked(draftRef.current); earcon.tick(); sync(); }} className="h-14 rounded-md text-center bg-ink text-[17px] font-bold text-tape">{lang === 'hi' ? 'हाँ, लिखो' : 'Yes, write it'}</button>
+              <button type="button" onClick={() => handleText(lang === 'hi' ? 'नहीं' : 'no')} className="h-14 rounded-md text-center text-[17px] font-bold shadow-[inset_0_0_0_2px_var(--color-ink)]">{lang === 'hi' ? 'बदलना है' : 'Change it'}</button>
             </div>
           </div>
         )}
@@ -1088,7 +1090,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         <option value="">{lang==='hi'?'डिवाइस का डिफ़ॉल्ट':'System default'}</option>{devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label || 'Mic '+(i+1)}</option>)}</select></label>}
       <p className="mt-2 text-sm text-ink-soft">{lang==='hi'?'आखिरी नाप सुनने के लिए “नाप दोहराओ” बोलें।':'Say “repeat the last measurement” to hear it back.'}</p>
       </details>
-        {!micOn && <p>{lang==='hi'?'सहमति मिलने पर माइक चालू करें। आवाज़ पहचानने के लिए ऑनलाइन सेवा का उपयोग हो सकता है।':'Start the mic with everyone’s agreement. Speech may be processed by the selected online service.'}</p>}
+        {!micOn && <p className="mx-5 mt-2 text-[15px] leading-snug text-ink-soft">{lang==='hi'?'सहमति मिलने पर माइक चालू करें। आवाज़ पहचानने के लिए ऑनलाइन सेवा का उपयोग हो सकता है।':'Start the mic with everyone’s agreement. Speech may be processed by the selected online service.'}</p>}
       {engineStatus!=='browser' && engineStatus!=='cloud-busy' && <label className="voice-level mx-5 mt-3">{lang==='hi'?'माइक का स्तर':'Mic level'} <meter ref={meter} min={0} max={1} defaultValue={0}/></label>}
 
 
