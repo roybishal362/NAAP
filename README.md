@@ -105,6 +105,38 @@ All taken from the sample shop (`/app?sample`), which keeps its own database.
 
 ## How it works
 
+### The call: five layers, two of them code
+
+Each sentence said at the counter goes through a LangGraph pipeline (`api/ai/_agents.js`). Models read the words.
+Code on the phone decides what is written: no model can put a number on the slip that was not heard.
+
+```mermaid
+flowchart LR
+  M[Counter mic] --> E[L1 Ears<br/>Sarvam Saaras v4 →<br/>Groq Whisper ×3 accounts →<br/>Cloudflare → browser]
+  E --> O[L2 Orchestrator<br/>gpt-oss-120b<br/>splits the sentence by topic]
+  O --> C[Customer]
+  O --> MS[Measurement]
+  O --> D[Design & cloth]
+  O --> B[Billing & dates]
+  O --> BK[Book: past orders]
+  C & MS & D & B & BK --> K[L4 Checker + call plan<br/>CODE on the phone:<br/>numbers grounded in the heard words,<br/>size ranges, day capacity, same-name check]
+  K --> R[L5 Reply agent<br/>gpt-oss-20b, then a safety check<br/>in code]
+  R --> V[Naap speaks]
+  K --> S[(Slip, order book,<br/>call record: IndexedDB)]
+```
+
+| Layer | What it does | If it fails |
+| --- | --- | --- |
+| L1 Ears (`api/voice/_ears.js`) | Sarvam Saaras v4 with 50 tailoring key terms; Groq Whisper on each account next; then Cloudflare; then the browser | The next ear in line; a resting account is skipped until its retry time |
+| L2 Orchestrator | Visit type, garments, and which specialist gets which words | The app's own rule reader takes the sentence |
+| L3 Specialists (in parallel) | Customer, measurement, design & cloth, billing & dates, book (past orders) | A failed specialist's words are re-read by the app's own reader |
+| L4 Checker + plan (`src/agents/checker.ts`, `turn.ts`, `plan.ts`) | Every number must appear in the heard words; ranges and jumps are questioned; a full delivery day is warned; two customers with one name are asked apart by phone digits or area | Code: it does not fail |
+| L5 Reply (`api/ai/_agents.js`, `src/agents/pipeline.ts`) | Natural line that reads back every number written | The app's own line, built from the same facts |
+
+The rate card (Settings → Rate card, or More → Rate card) prices new orders and sets how many orders a day the shop finishes; the delivery and trial pickers show each day's load from it.
+
+### The fitting screen's own engine
+
 ```mermaid
 flowchart LR
   A[Mic<br/>16 kHz AudioWorklet] --> B[Segmenter<br/>cuts at pauses, or every 4–6 s<br/>at the softest moment]
@@ -201,6 +233,20 @@ Every value can also be tapped and corrected by hand, and a keyboard mode is ava
 
 ## Testing and results
 
+### Measured on 13 December 2026 (the multi-agent call)
+
+| What was tested | Result |
+| --- | --- |
+| **Ears, held-out**: 104 clips in two voices the rules were never tuned on (edge-tts Madhur and Swara), shop noise (fan, hum, needle) at 10 dB SNR, scored by the app's own reader | **Sarvam Saaras v4: 99/104 (95%)**. Groq Whisper large-v3: 48/104 (46%). Sarvam p50 about 325 ms. |
+| Ears, development set: 55 phrases at 10 dB (the reader was tuned on this set) | Sarvam 51/55, Whisper 15/55 |
+| **Reply agent (L5)**: 24 fact sets, Hindi and English, real model | The model's own wording kept **23/24** times (acks) and **22/22** (questions); the one replaced line was a spelling variant. **No line said a number, name or fact that was not written**: the code check replaced the ones that tried (an ack once claimed "phone number written" for a new customer; it is now refused and tested). p95 715 ms. |
+| **Book agent**: 16 questions and updates about past orders, plus 2 lines that must NOT go to the book | **15/16**; the miss was a busy-minute failure, which the phone now answers with its own reader |
+| Full scripted calls through every agent (A: blouse with small talk, 21 checks; B: blazer and trousers off-script, 31 checks) | A **21/21**, B **30/31** on the night of 12 December. A repeat on 13 December ran into Groq's daily free token limit on accounts 1 and 2 (see limitations) |
+| Same-name customers, rate card edits, trial date, day load, call-record deletion date | Unit-tested (`npm test`) and checked in headless Chrome at 390 and 1024 px |
+| Automated tests (`npm test`) | **301 passing** |
+
+### Earlier results (fitting screen engine)
+
 Naap's voice was tested end to end, not only the parser. The `eval/` folder holds the test bench: synthetic tailor speech goes through the real segmenter, recognizer, repair layer and conversation logic, and the final slip is scored against the truth. The real recording is private and is not in the repository.
 
 | What was tested | Result |
@@ -219,7 +265,7 @@ Naap's voice was tested end to end, not only the parser. The `eval/` folder hold
 | Sample book isolation, backup restore, migration from the old book, proposal flow, customer slip and catalogue save (Chrome, scripted) | 11/11, 14/14, 9/9, 7/7 and 14/14 checks pass |
 | Offline: first visit online, then reload with the network off | The app, the sample orders and the fonts load; `/api` is never served from cache (10/10 checks) |
 | Responsive check: every screen at 360, 390, 820 and 1366 px | No sideways scrolling and no page errors |
-| Automated tests (`npm test` + `npm run test:py`) | **215 passing** (212 + 3) |
+| Automated tests at that time (`npm test` + `npm run test:py`) | 215 passing (212 + 3) |
 | Docker build from a clean export, with no keys | Starts and serves the app, with the browser's speech service as fallback. The natural voice works. |
 
 **What these numbers do and do not show.** The strongest numbers come from synthetic speech, and the demo video is a scripted fitting with a synthetic tailor voice played into the real app. The one real recording shows the app works on real audio, and it also shows the gaps listed under [Known limitations](#known-limitations). More real fittings are the next step.
@@ -267,7 +313,8 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 - **Shop data stays on the device**, in the browser's IndexedDB, and Naap asks the browser to keep it permanently. **Backup** in Settings saves a copy through the phone's share sheet (or downloads it), Today reminds the tailor weekly, and **Restore from backup** checks the file and puts it back.
 - **Ask Naap** answers from rules on the phone. Only when the rules cannot read a question is its text (at most 300 characters) sent to Groq; names and amounts in the question go with it, but the book never does. The reply is checked on the phone before anything is shown, and any change waits for the tailor's tap.
 - **WhatsApp messages never include measurements**, except the customer slip, which the tailor chooses to send.
-- **Audio is handled in memory and is not stored.** With the local recognizer, audio never leaves the computer. With Groq enabled, each phrase is sent to Groq. Without either, the browser's speech service is used, and Chrome sends that audio to Google.
+- **Recognition:** each phrase goes to Sarvam (India) first, then Groq or Cloudflare when Sarvam is busy, only to be turned into words. With the local recognizer, audio never leaves the computer. Without a cloud key, the browser's speech service is used, and Chrome sends that audio to Google.
+- **The call record stays with the order, on the phone.** The call's words, its important points and its audio (Opus, about 180 KB a minute) are kept with the order to settle "we never said that". The screen shows a red "recording" chip with a **Don't keep** button; Settings can turn audio off. Everything is **deleted by itself 30 days after delivery** (audio never stays more than 180 days), can be deleted any time from the order page, and is never put in backups or uploaded.
 - **Naap's spoken sentences** include the customer's name, measurements, prices and delivery dates. They are sent to Microsoft's neural voice service to be spoken. On a self-hosted server, `NAAP_FREE_VOICE=0` turns this off and the browser's voice is used instead.
 - **Keys stay on the server** and are never sent to the browser. The voice API accepts only Naap's own pages: a fixed list of sites (`NAAP_PUBLIC_ORIGIN`, `NAAP_ALLOWED_ORIGINS`), plus the deployment's own address on Vercel. Requests without an `Origin` header are refused. This stops other websites from using the voice through a visitor's browser. It does not stop a script, so every route is also rate-limited: per address (20 recognitions and 40 spoken sentences a minute), plus an overall cap of 15 recognitions a minute per server instance, kept below Groq's limit. Audio is capped at 1 MB and text at 400 characters, and every input is validated. Voice audio is sent with `Cache-Control: no-store`.
 - **Security headers** (`vercel.json`): a strict Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, a same-origin referrer policy, a Permissions-Policy that allows only the microphone, and Cross-Origin-Opener and Cross-Origin-Resource policies.
@@ -281,6 +328,8 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 | --- | --- | --- | --- |
 | [Groq](https://console.groq.com/docs/rate-limits), Whisper large-v3 | Cloud recognition | Free plan, rate-limited | Cloudflare backup if configured, local Whisper if installed, otherwise the browser |
 | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), Whisper large-v3 turbo | Backup recognition | Free daily allowance, then about $0.0005 a minute; capped by `CF_DAILY_MINUTES` | The browser |
+| [Sarvam](https://docs.sarvam.ai) Saaras v4 | First cloud recognizer | ₹0.49 a minute, billed per second (₹100 free credit) | Groq Whisper, then Cloudflare, then the browser |
+| Groq, `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, up to 3 accounts | The call's agents and Ask Naap | Free plan: per model, 8K tokens a minute and 200K a day | The next account or model; then Gemini for agents that never see names; then the app's own rules |
 | Groq, `openai/gpt-oss-20b` | Ask Naap, for questions the rules cannot read | Free plan | The rules still answer what they can; otherwise Naap says it did not understand and shows example questions |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) with [Collabora's small Hindi model](https://huggingface.co/collabora/faster-whisper-small-hindi) | Offline recognition | Free, runs on a CPU | Browser speech service |
 | Browser Web Speech API | Fallback recognition | Free | Type the values |
@@ -288,9 +337,11 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 | Microsoft Edge neural voices via [edge-tts](https://github.com/rany2/edge-tts) | Naap's voice | Free; unofficial endpoint | Browser voice, automatically |
 | Vercel Hobby, or Docker | Hosting | Free | Self-host with Docker |
 
-Running a shop on Naap costs nothing today. If a paid tier is ever needed, it is charged per use (for example, Groq's paid tier), not per seat.
+Everything except Sarvam is on a free plan. Sarvam costs ₹0.49 a minute of speech, so a 3-minute order call is about ₹1.50; without a Sarvam key Naap uses the free recognizers. Paid tiers are charged per use, not per seat.
 
 ## Known limitations
+
+- **Groq's free daily token limit** (200K tokens per model per account, refilled continuously) is the ceiling for the agents. A long eval day used most of two accounts. The app falls back account by account and then to its own rules, but a shop using Naap all day needs Groq's pay-as-you-go tier.
 
 - **Accuracy on real speech is not yet measured at scale.** The strongest numbers come from synthetic speech and one real recording. Accuracy will vary with other speakers, accents and background noise.
 - **Bengali and Hindi mixing is the main weak spot.** On the real recording, the bottom measurement was heard as 18, and the tailor's note says 49.
