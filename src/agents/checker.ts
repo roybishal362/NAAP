@@ -66,6 +66,10 @@ export interface Checked {
   garment?: string;
   /** Every garment named and heard, in the order said ("blazer aur pant" → coat, pant). */
   garments: string[];
+  /** Garments the tailor took off the slip ("blouse nahi", "blouse hata do", "remove the shirt"). */
+  dropGarments: string[];
+  /** Garments refused that were not on the slip ("blouse nahi banana" before any garment): acknowledged, nothing written. */
+  declined: string[];
   /** Measurements, design and notes to write, grouped by garment (undefined = the active garment). */
   writes: Write[];
   price?: number; advance?: number; method?: string; laceAmount?: number; cupsFrom?: 'customer' | 'shop'; rush?: boolean; latkanCount?: number;
@@ -145,21 +149,30 @@ export function check(run: AgentRun, heard: string, d: Draft, today: string, lan
   };
   const c: Checked = {
     ignored: false, control: route.control ?? 'none', visit: route.visit ?? 'unknown', answersLast: !!route.answers_last_question,
-    writes: [], done, dates: [], relativeMissing: [], outOfRange: [], repeatLast: false, sameDesign: false, rejected, garments: [], heard,
+    writes: [], done, dates: [], relativeMissing: [], outOfRange: [], repeatLast: false, sameDesign: false, rejected, garments: [], dropGarments: [], declined: [], heard,
   };
 
   // Garments: each must be a known key and named in the words (a model may echo the slip's garment back).
   const said = [...new Set([...(route.garments ?? []), route.garment].map(x => garmentKey(x ?? undefined)).filter((x): x is string => !!x))];
+  // A garment said with "nahi / mat / hatao / hata do" is taken OFF the slip, never put on it (seen live: "blouse nahi
+  // banana, ye hatao" wrote a blouse and undid two measurements).
+  const dropped = droppedGarments(heard);
+  c.dropGarments = dropped.filter(g => d.items.some(x => x.garment === g));
+  c.declined = dropped.filter(g => !c.dropGarments.includes(g));
   for (const g of said) {
+    if (dropped.includes(g)) continue;
     if (heardGarment(g, heard) || heardGarment(g, partsText)) c.garments.push(g);
     else if (g !== d.items[d.active]?.garment) rejected.push(`garment "${g}" not heard`);
   }
+  for (const g of dropped) if (!said.includes(g) && !c.dropGarments.includes(g)) rejected.push(`garment "${g}": said with no / remove`);
+  if (dropped.length && c.control === 'undo') c.control = 'none';   // "blouse hatao" removes the blouse, not the last values
   c.garment = c.garments[0];
   const activeGarment = c.garment ?? d.items[d.active]?.garment;
   // A specialist's per-value garment counts only when that garment was said; otherwise the value goes where the
   // tailor is working (seen live: values tagged "shirt" for "aage gala saat" opened a shirt nobody ordered).
   const saidGarment = (g: string | null | undefined) => {
     const k = garmentKey(g ?? undefined);
+    if (k && dropped.includes(k)) return undefined;
     if (k && k !== activeGarment && !(garmentHeard(k, heard) || garmentHeard(k, partsText))) { rejected.push(`garment "${k}" for a value: not heard`); return undefined; }
     return k;
   };
@@ -373,7 +386,7 @@ export function check(run: AgentRun, heard: string, d: Draft, today: string, lan
   done.unshift(...fresh.map(g => spokenGarment(g, lang)));
   const anything = c.writes.length || c.price !== undefined || c.advance !== undefined || c.dates.length || c.customer || c.phone || c.book
     || c.relativeMissing.length || c.outOfRange.length || c.repeatLast || c.sameDesign || c.dateUnclear;
-  c.ignored = !anything && c.control === 'none' && (route.small_talk || !route.parts.length);
+  c.ignored = !anything && !dropped.length && c.control === 'none' && (route.small_talk || !route.parts.length);
   return c;
 }
 
@@ -389,4 +402,26 @@ export function yesNoNote(text: string): { key: 'lining' | 'cups' | 'lace' | 'cu
   const hits = YES_NO.filter(([, re]) => re.test(text));
   if (hits.length !== 1) return undefined;
   return { key: hits[0][0], value: NO_WORD.test(text) ? 'no' : 'yes' };
+}
+
+const DROP_AFTER = ['nahi', 'nahin', 'nai', 'mat', 'hatao', 'hata', 'hataiye', 'hatana', 'hatado', 'remove', 'cancel', 'delete', 'nahi chahiye',
+  'हटाओ', 'हटा', 'हटाइए', 'हटाना', 'नहीं', 'मत', 'कैंसल', 'रद्द'];
+const DROP_BEFORE = ['remove', 'delete', 'cancel', 'hatao', 'हटाओ', 'bina', 'बिना', 'no'];
+const GARMENT_FILLER = ['ka', 'ki', 'ke', 'ko', 'wala', 'wali', 'wale', 'bhi', 'to', 'abhi', 'the', 'a', 'this', 'that', 'yeh', 'ye', 'vo', 'woh',
+  'का', 'की', 'के', 'को', 'वाला', 'वाली', 'वाले', 'भी', 'तो', 'अभी', 'ये', 'यह', 'वो'];
+const nset = (xs: string[]) => new Set(xs.map(x => normalize(x)));
+const DROP_A = nset(DROP_AFTER), DROP_B = nset(DROP_BEFORE), FILL = nset(GARMENT_FILLER);
+/** Garments named with a no / remove word right next to them: "blouse nahi", "blouse hata do", "remove the shirt". */
+export function droppedGarments(heard: string): string[] {
+  const toks = normalize(heard).replace(/[,.!?।|;:]/gu, ' , ').split(/\s+/u).filter(Boolean);
+  const keyOf = (t: string) => Object.keys(GARMENT_WORDS).find(k => GARMENT_WORDS[k].some(w => { const n = normalize(w); return t === n || t === n + 's'; }));
+  const out: string[] = [];
+  toks.forEach((t, i) => {
+    const g = keyOf(t);
+    if (!g) return;
+    let j = i + 1; while (j < toks.length && FILL.has(toks[j])) j++;
+    let k = i - 1; while (k >= 0 && FILL.has(toks[k])) k--;
+    if ((j < toks.length && DROP_A.has(toks[j])) || (k >= 0 && DROP_B.has(toks[k]))) { if (!out.includes(g)) out.push(g); }
+  });
+  return out;
 }

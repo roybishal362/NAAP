@@ -104,6 +104,12 @@ for (const [v, names] of BN) add(v, ...names.map(n => n.normalize('NFC').replace
 
 // Words that are also ordinary Hindi/English words: "do" (give / do), "saath" (with), "sat".
 export const WEAK = new Set(['do', 'दो', 'saath', 'sat', 'ath', 'no']);
+/** Verb stems before "do"/"दो" that make it the verb ("hata do" = remove it), not the number two. */
+export const VERB_BEFORE_DO = new Set(['hata', 'likh', 'kar', 'de', 'bata', 'rakh', 'laga', 'bana', 'badha', 'badhaa', 'ghata', 'ghataa', 'mila',
+  'dikha', 'nikal', 'nikaal', 'chhod', 'chod', 'bhej', 'sil', 'kaat', 'kat', 'mod', 'mor', 'jod', 'jor', 'daal', 'dal', 'lagwa', 'banwa', 'suna', 'samjha',
+  'hatwa', 'likhwa', 'cancel', 'delete', 'remove', 'hataa', 'likha', 'chadha', 'utaar', 'utar', 'khol', 'band', 'save', 'sev',
+  'हटा', 'लिख', 'कर', 'दे', 'बता', 'रख', 'लगा', 'बना', 'बढ़ा', 'बढा', 'घटा', 'मिला', 'दिखा', 'निकाल', 'छोड़', 'छोड', 'भेज', 'सिल', 'काट', 'मोड़',
+  'मोड', 'जोड़', 'जोड', 'डाल', 'सुना', 'समझा', 'हटवा', 'लिखवा', 'खोल', 'बंद', 'उतार', 'चढ़ा', 'सेव']);
 
 export const MULT: Record<string, number> = { sau: 100, hundred: 100, 'सौ': 100, hazaar: 1000, hazar: 1000, hajar: 1000, thousand: 1000, 'हजार': 1000, 'हज़ार': 1000 };
 export const PREFIX: Record<string, number> = { saade: 0.5, saadhe: 0.5, sade: 0.5, sadhe: 0.5, 'साढ़े': 0.5, 'साढे': 0.5, sava: 0.25, sawa: 0.25, 'सवा': 0.25, paune: -0.25, pone: -0.25, pauney: -0.25, 'पौने': -0.25, 'সাড়ে': 0.5, 'শাড়ে': 0.5, 'शाड़े': 0.5, 'शाडे': 0.5, 'সোয়া': 0.25, 'সওয়া': 0.25, 'शोया': 0.25, 'सोया': 0.25, 'পৌনে': -0.25 };
@@ -155,6 +161,11 @@ export function foldNumbers(tokens: string[]): Tok[] {
       value = STANDALONE[w]; used = 1;
     } else if (w in MULT && (i === 0 || base(tokens[i - 1]) === undefined)) {
       value = 1; used = 0; // bare "sau rupaye" = 100, "hazaar" = 1000; multiplier applied below
+    } else if ((w === 'do' || w === 'दो') && i > 0 && VERB_BEFORE_DO.has(tokens[i - 1]) && base(tokens[i + 1] ?? '') === undefined
+      && !(tokens[i + 1] in MULT) && !(tokens[i + 1] in PREFIX)) {
+      // "hata do", "likh do", "kar do" at the end of a phrase: the verb "do" (give/do), never the number 2 (seen live:
+      // "blouse hata do" → बाजू 2). Before a number ("likh do 30") the weak 2 is kept and dropped by the reader as before.
+      out.push({ t: w }); i += 1; continue;
     } else {
       const b = base(w);
       if (b !== undefined) { value = b; used = 1; weak = WEAK.has(w); }

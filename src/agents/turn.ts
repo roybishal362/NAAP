@@ -7,7 +7,7 @@ import { applyParse } from '../lib/draft.ts';
 import type { ParseResult } from '../lib/parse.ts';
 import type { Conversation } from '../lib/conversation.ts';
 import type { Customer } from '../lib/db.ts';
-import { fieldLabel, spokenNum, type Lang } from '../lib/format.ts';
+import { fieldLabel, spokenGarment, spokenNum, type Lang } from '../lib/format.ts';
 import { requiredFor } from './spec.js';
 import { phoneFrom, type Checked } from './checker.ts';
 import { capacityOn, nextFreeDay, type RateCard } from './rateCard.ts';
@@ -129,6 +129,28 @@ export function applyTurn(t: TurnIn): TurnOut {
     if (c.customer.area && !d.address && !d.homeName) d = { ...d, address: c.customer.area };
   }
   if (c.phone) d = draftLevel(d, { phone: c.phone });
+  // ---- garments taken off the slip: "blouse nahi, kurta hai" relabels the item (its measurements stay); "blouse hata do"
+  // removes it; the only garment on the slip just loses its name, never its measurements ----
+  const removed: string[] = [];
+  for (const g of c.dropGarments ?? []) {
+    const i = d.items.findIndex(x => x.garment === g);
+    if (i < 0) continue;
+    const repl = c.dropGarments.length === 1 ? c.garments.find(n => !d.items.some(x => x.garment === n)) : undefined;
+    if (repl) {
+      d = { ...d, items: d.items.map((x, k) => k === i ? { ...x, garment: repl } : x), active: i };
+      removed.push(H(lang, `${spokenGarment(g, lang)} की जगह ${spokenGarment(repl, lang)} कर दिया`, `changed ${spokenGarment(g, lang)} to ${spokenGarment(repl, lang)}`));
+    } else if (d.items.length > 1) {
+      const items = d.items.filter((_, k) => k !== i);
+      d = { ...d, items, active: Math.max(0, Math.min(d.active > i ? d.active - 1 : d.active === i ? 0 : d.active, items.length - 1)) };
+      removed.push(H(lang, `${spokenGarment(g, lang)} हटा दिया`, `removed the ${spokenGarment(g, lang)}`));
+    } else {
+      d = { ...d, items: [{ ...d.items[0], garment: undefined }], active: 0 };
+      removed.push(H(lang, `${spokenGarment(g, lang)} हटा दिया, नाप रखे हैं`, `removed the ${spokenGarment(g, lang)}; the measurements stay`));
+    }
+  }
+  for (const g of c.declined ?? []) removed.push(H(lang, `ठीक है, ${spokenGarment(g, lang)} नहीं`, `Okay, no ${spokenGarment(g, lang)}`));
+  if (removed.length && !c.garments.length && !d.items[d.active]?.garment) ask = { text: H(lang, 'तो क्या बनाना है?', 'Then what shall we make?'), key: 'garment' };
+  if (removed.length) facts.warn = [facts.warn, removed.join(H(lang, ', ', ', ')) + H(lang, '।', '.')].filter(Boolean).join(' ');
   for (const w of c.writes) {
     const r = writeResult(d, conv, w.garment, w.result);
     d = r.draft; landed = r.landed ?? landed;

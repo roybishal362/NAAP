@@ -32,6 +32,7 @@ import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linked
 import { changeOrder, db, saveCallAudio, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
 import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
 import { check } from '../agents/checker.ts';
+import { fastMeasures } from '../agents/fast.ts';
 import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
 import { fillName, newCall } from '../agents/plan.ts';
 import { readRates } from '../agents/rateCard.ts';
@@ -661,7 +662,9 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     deskHold.current = performance.now() + 8000;   // the pause loop waits for this turn's reply
     s.transcript.push({ t: hhmm(), who: 'shop', text });
     const before = draftRef.current;
-    const run = await askAgents({
+    // A measurements-only sentence is read on the phone (no round trip); everything else goes to the agents.
+    const fast = fastMeasures(text);
+    const run = fast ?? await askAgents({
       q: text, asked: lastNaapLine.current || null, turns: s.transcript.slice(-5, -1).map(l => ({ who: l.who, text: l.text })),
       garment: before.items[before.active]?.garment ?? null, garments: before.items.map(i => i.garment).filter((g): g is string => !!g),
       today, lang: language, stage: s.lastAsk ?? null,
@@ -743,7 +746,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const facts = out.facts;
     if (!facts.done.length && !facts.ask && !facts.warn && !facts.steer) { finish(''); return; }
     // The closing read-back is already worded by code: no model is waited for (it took ~3 s on a long summary).
-    const r = facts.close ? undefined : await askReply(facts, language, lastNaapLine.current, 2400);
+    const r = facts.close || fast ? undefined : await askReply(facts, language, lastNaapLine.current, 1100);
     finish(fillName(safeReply(r, facts, language), draftRef.current.customerName, language), r?.trace);
   };
   /** "No, nothing else": the closing is done. Save the order, say goodbye to the customer, keep the conversation. */

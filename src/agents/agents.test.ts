@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groundName, plainName, skeleton } from './names.ts';
-import { check, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
+import { check, droppedGarments, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
+import { fastMeasures } from './fast.ts';
 import { applyTurn } from './turn.ts';
 import { newCall, nextAsk, summaryLine, fillName, howMuch } from './plan.ts';
 import { DEFAULT_RATES, capacityOn, nextFreeDay, quote } from './rateCard.ts';
@@ -95,6 +96,44 @@ test('checker: a yes/no choice the design agent wrote as a note becomes the choi
   assert.deepEqual(yesNoNote('बिना कप'), { key: 'cups', value: 'no' });
   assert.equal(yesNoNote('kapda dukan se'), undefined);
   assert.equal(yesNoNote('lace aur cups dono'), undefined, 'two features in one note stay a note');
+});
+
+test('garments said with no / remove come OFF the slip, never on it (seen live on the tablet, 13 Dec)', () => {
+  assert.deepEqual(droppedGarments('blouse nahi banana, ye hatao'), ['blouse']);
+  assert.deepEqual(droppedGarments('ye kurta hai, blouse hata do'), ['blouse']);
+  assert.deepEqual(droppedGarments('blouse mein cup nahi lagana'), [], 'the no is about the cups');
+  assert.deepEqual(droppedGarments('नहीं नहीं, ब्लाउज़ बनाना है'), [], 'a correction that asks FOR a blouse');
+  assert.deepEqual(numbersIn('blouse hata do'), [], '"hata do" is a verb, not 2');
+  assert.deepEqual(numbersIn('baju do inch badha do'), [2]);
+  // a slip with a blouse and two measurements; "blouse nahi banana, ye hatao" keeps the measurements, drops the name
+  let d = { ...emptyDraft(), items: [{ garment: 'blouse', measurements: { chest: 36, shoulder: 15 } }] };
+  const heard1 = 'blouse nahi banana, ye hatao';
+  const c1 = check(run({ garment: 'blouse', control: 'undo', parts: [] }, {}), heard1, d, TODAY, 'hi');
+  assert.deepEqual(c1.garments, []);
+  assert.equal(c1.control, 'none', 'not an undo of the last values');
+  const o1 = applyTurn({ checked: c1, draft: d, state: newCall(), conv: new Conversation(), lang: 'hi', card: DEFAULT_RATES, due: () => 0 });
+  assert.equal(o1.draft.items[0].garment, undefined);
+  assert.deepEqual(o1.draft.items[0].measurements, { chest: 36, shoulder: 15 });
+  // "ye kurta hai, blouse hata do": the blouse becomes a kurta, measurements kept, nothing invented from "do"
+  const heard2 = 'ye kurta hai, blouse hata do';
+  const c2 = check(run({ garment: 'kurta', garments: ['kurta', 'blouse'], parts: [{ agent: 'measurement', text: heard2 }] },
+    { measurement: { repeat_last: false, items: [{ field: 'sleeve_length', label: 'baju', number_words: 'do', value: 2, change: 'set', garment: null }] } }), heard2, d, TODAY, 'hi');
+  const o2 = applyTurn({ checked: c2, draft: d, state: newCall(), conv: new Conversation(), lang: 'hi', card: DEFAULT_RATES, due: () => 0 });
+  assert.deepEqual(o2.draft.items.map(i => i.garment), ['kurta']);
+  assert.deepEqual(o2.draft.items[0].measurements, { chest: 36, shoulder: 15 });
+  assert.match(o2.facts.warn ?? '', /ब्लाउज़ की जगह कुर्ता/u);
+  // two garments: "pant hata do" removes only the pant
+  d = { ...emptyDraft(), items: [{ garment: 'coat', measurements: { chest: 40 } }, { garment: 'pant', measurements: { waist: 34 } }], active: 1 };
+  const c3 = check(run({ garment: 'pant', parts: [] }, {}), 'pant hata do', d, TODAY, 'hi');
+  const o3 = applyTurn({ checked: c3, draft: d, state: newCall(), conv: new Conversation(), lang: 'hi', card: DEFAULT_RATES, due: () => 0 });
+  assert.deepEqual(o3.draft.items.map(i => i.garment), ['coat']);
+});
+
+test('fast lane: a measurements-only sentence is read on the phone; anything else goes to the agents', () => {
+  assert.deepEqual(fastMeasures('छाती 36, कमर 32')!.out.measurement!.items.map(i => [i.field, i.value]), [['chest', 36], ['waist', 32]]);
+  assert.deepEqual(fastMeasures('kandha saadhe chaudah, mudda solah')!.out.measurement!.items.map(i => [i.field, i.value]), [['shoulder', 14.5], ['armhole', 16]]);
+  for (const t of ['kamar ek inch badhao', 'छाती 36 नहीं 38', 'blouse ki lambai 14', '200 advance', 'chhati 36, kapda silk', 'haan', 'chhati do', 'कमर कम करो 2'])
+    assert.equal(fastMeasures(t), undefined, t);
 });
 
 test('call plan: the measurement question agrees in gender with the word', () => {
