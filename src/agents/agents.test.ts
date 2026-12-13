@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groundName, plainName, skeleton } from './names.ts';
 import { check, droppedGarments, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
-import { fastMeasures } from './fast.ts';
+import { fastAnswer, fastMeasures } from './fast.ts';
 import { applyTurn } from './turn.ts';
 import { newCall, nextAsk, summaryLine, fillName, howMuch } from './plan.ts';
 import { DEFAULT_RATES, capacityOn, nextFreeDay, quote } from './rateCard.ts';
@@ -587,4 +587,21 @@ test('address answer is written; "pata nahi" stops asking', () => {
   const n = check(run({ control: 'none' }, {}), 'pata nahi', blouse(), TODAY, 'hi');
   applyTurn({ checked: n, draft: blouse(), state: s2, conv, lang: 'hi', card: DEFAULT_RATES });
   assert.equal(s2.asked.address, 9);
+});
+
+test('fast answers: short replies to Naap\'s own question skip the agents; anything extra does not', () => {
+  const conv = new Conversation('hi');
+  const s = newCall(); s.lastAsk = 'advance';
+  const a = fastAnswer('200 mila', 'advance');
+  assert.ok(a);
+  const t = applyTurn({ checked: check(a!, '200 mila', blouse(), TODAY, 'hi'), draft: blouse(), state: s, conv, lang: 'hi', card: DEFAULT_RATES });
+  assert.equal(t.draft.advance, 200);
+  const p = fastAnswer('paanch sau rupay', 'price');
+  assert.equal(applyTurn({ checked: check(p!, 'paanch sau rupay', blouse(), TODAY, 'hi'), draft: blouse(), state: newCall(), conv, lang: 'hi', card: DEFAULT_RATES }).draft.price, 500);
+  assert.equal(fastAnswer('dukan se', 'cloth')?.out.design?.cloth?.owner, 'shop');
+  assert.equal(fastAnswer('customer ka kapda hai', 'cloth')?.out.design?.cloth?.owner, 'customer');
+  assert.equal(fastAnswer('haan', 'price', 'price')?.route.control, 'yes');
+  assert.equal(fastAnswer('bas itna hi', 'close', 'more')?.route.control, 'done');
+  for (const [x, k] of [['500 aur 200 advance', 'price'], ['nahi abhi nahi mila', 'advance'], ['haan', undefined], ['dukan se, silk 3 meter', 'cloth'], ['kal tak', 'date'], ['500 nahi 600', 'price']] as const)
+    assert.equal(fastAnswer(x, k), undefined, x);
 });

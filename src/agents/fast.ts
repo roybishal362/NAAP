@@ -35,3 +35,47 @@ export function fastMeasures(text: string): AgentRun | undefined {
     trace: [{ agent: 'fast', ms: 0, text: 'phone reader' }],
   };
 }
+
+// ---- Short answers to the question Naap just asked ----
+// "500 rupay" after "सिलाई कितनी?", "200 mila" after "एडवांस कितना?", "dukan se" after the cloth question, "haan" / "nahi"
+// / "bas itna hi" to a yes/no question: Naap knows what it asked, so these are read on the phone (about 0.1 s) and go
+// through the same checker and call plan. Anything extra in the sentence → the agents, exactly as before.
+const clean = (t: string) => t.toLowerCase().replace(/[,.!?।|;:"'’]/gu, ' ').replace(/\s+/gu, ' ').trim();
+const YES = /^(?:haan|haa|ha|han|haanji|haan ji|ji|ji haan|jee|theek hai|thik hai|sahi hai|yes|ok|okay|हाँ|हां|हा|जी|जी हाँ|हाँ जी|ठीक है|सही है)$/u;
+const NO = /^(?:nahi|nahin|nai|na|no|नहीं|नही|ना)(?: ji| जी)?$/u;
+const DONE = /^(?:bas|bas itna hi|bas itna|itna hi|bas yahi|ho gaya|that's all|that is all|nothing else|बस|बस इतना ही|बस इतना|इतना ही|हो गया)$/u;
+const MONEY_OK = new Set(['rupay', 'rupaye', 'rupaye', 'rupees', 'rupee', 'rs', '₹', 'mila', 'mile', 'liya', 'diya', 'diye', 'de', 'hai', 'hain', 'ka', 'ki', 'ke', 'sirf', 'total', 'lagega', 'lagenge', 'lenge', 'lungi', 'lunga', 'abhi',
+  'रुपये', 'रुपए', 'रुपया', 'मिला', 'मिले', 'लिया', 'दिया', 'दिए', 'है', 'हैं', 'का', 'की', 'के', 'सिर्फ', 'अभी', 'लगेगा', 'लगेंगे', 'लेंगे']);
+const CLOTH_OK = new Set(['kapda', 'kapra', 'dukan', 'dukaan', 'shop', 'se', 'ka', 'ki', 'ke', 'hai', 'wala', 'customer', 'grahak', 'apna', 'unka', 'khud', 'laayi', 'layi', 'from', 'the', 'her', 'own', 'cloth',
+  'कपड़ा', 'कपडा', 'दुकान', 'से', 'का', 'की', 'है', 'वाला', 'ग्राहक', 'अपना', 'उनका', 'ख़ुद', 'खुद', 'लाई']);
+const fastRun = (route: Partial<AgentRun['route']>, out: AgentRun['out']): AgentRun => ({
+  route: { small_talk: false, visit: 'unknown', garment: null, garments: [], control: 'none', answers_last_question: true, parts: [], ...route },
+  out, trace: [{ agent: 'fast', ms: 0, text: 'phone reader' }],
+});
+
+/** A local AgentRun for a short answer to Naap's last question, or undefined (then the agents read it). */
+export function fastAnswer(text: string, asked?: string, pending?: string): AgentRun | undefined {
+  const t = clean(text ?? '');
+  if (!t || t.length > 40) return undefined;
+  if (pending && pending !== 'more' && YES.test(t)) return fastRun({ control: 'yes' }, {});
+  if (pending && NO.test(t)) return fastRun({ control: 'no' }, {});
+  if (pending === 'more' && DONE.test(t)) return fastRun({ control: 'done' }, {});
+  if (asked === 'price' || asked === 'advance') {
+    const toks = foldNumbers(normalize(t).split(/\s+/u).filter(Boolean));
+    const nums = toks.filter(x => x.n !== undefined && !x.weak);
+    const extra = toks.filter(x => x.n === undefined && !MONEY_OK.has(x.t) && !(asked === 'advance' && (x.t === 'advance' || x.t === 'एडवांस')) && !(asked === 'price' && /^(?:silai|silaai|सिलाई)$/u.test(x.t)));
+    if (nums.length !== 1 || extra.length || toks.some(x => x.weak)) return undefined;
+    const v = nums[0].n!;
+    if (!(v > 0 && v <= 200000)) return undefined;
+    const billing = { price_words: null, price: null, advance_words: null, advance: null, method: null, lace_words: null, lace_amount: null, cups_from: null, rush: null, dates: [] };
+    return fastRun({ parts: [{ agent: 'billing', text }] }, { billing: asked === 'price' ? { ...billing, price_words: text, price: v } : { ...billing, advance_words: text, advance: v } });
+  }
+  if (asked === 'cloth') {
+    const words = t.split(' ');
+    if (words.some(w => !CLOTH_OK.has(w))) return undefined;
+    const shop = /dukan|dukaan|shop|दुकान/u.test(t), own = /customer|grahak|apna|unka|khud|laayi|layi|own|her|ग्राहक|अपना|उनका|खुद|ख़ुद|लाई/u.test(t);
+    if (shop === own) return undefined;
+    return fastRun({ parts: [{ agent: 'design', text }] }, { design: { choices: [], notes: [], latkan_count: null, cloth: { owner: shop ? 'shop' : 'customer', fabric: null, meters_words: null, color: null }, same_as_last: false } });
+  }
+  return undefined;
+}

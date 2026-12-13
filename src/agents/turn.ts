@@ -75,6 +75,8 @@ export function applyTurn(t: TurnIn): TurnOut {
   }
 
   // The answer to "address?" is the address itself, in the tailor's words ("Lal Kothi, gali 3, Sector 5").
+  // "nahi, bas itna hi" to the address question: no address, and the order is finished (the call closes as usual).
+  if (s.lastAsk === 'address' && !d.address && c.control === 'done' && !c.writes.length) { s.asked.address = 9; s.pending = { kind: 'more', ask: '' }; }
   if (s.lastAsk === 'address' && !d.address && c.control === 'none' && !c.writes.length && c.price === undefined && c.advance === undefined && !c.dates.length && !c.phone) {
     const a = c.heard.trim().replace(/^(?:पता|pata|address)\s*(?:है|hai|is)?\s*[:,]?\s*/iu, '').replace(/[।.]+$/u, '');
     if (/^(?:pata\s+nahi|पता\s+नहीं|nahi\s+hai|नहीं\s+है|baad\s+me(?:in)?|बाद\s+में|no|nahi|नहीं|skip|chhodo|छोड़ो)\b/iu.test(a) || a.length < 3) s.asked.address = 9;

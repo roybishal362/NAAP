@@ -32,7 +32,7 @@ import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linked
 import { changeOrder, db, saveCallAudio, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
 import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
 import { check } from '../agents/checker.ts';
-import { fastMeasures } from '../agents/fast.ts';
+import { fastAnswer, fastMeasures } from '../agents/fast.ts';
 import { explainTerm } from '../agents/glossary.ts';
 // The reply-wording model is off: Naap's line comes from code at once (speed: 2.5 s max was the bar, 13 Dec).
 const REPLY_MODEL = typeof localStorage !== 'undefined' && localStorage.getItem('naap.replyModel') === 'on';
@@ -675,7 +675,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       return;
     }
     // A measurements-only sentence is read on the phone (no round trip); everything else goes to the agents.
-    const fast = fastMeasures(text);
+    const fast = fastMeasures(text) ?? fastAnswer(text, s.lastAsk, s.pending?.kind);
     const run = fast ?? await askAgents({
       q: text, asked: lastNaapLine.current || null, turns: s.transcript.slice(-5, -1).map(l => ({ who: l.who, text: l.text })),
       garment: before.items[before.active]?.garment ?? null, garments: before.items.map(i => i.garment).filter((g): g is string => !!g),

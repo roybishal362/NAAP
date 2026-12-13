@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { keysFrom } from '../../api/ai/_llm.js';
-import { fastMeasures } from '../../src/agents/fast.ts';
+import { fastAnswer, fastMeasures } from '../../src/agents/fast.ts';
 import { runAgents, writeReply } from '../../api/ai/_agents.js';
 import { check } from '../../src/agents/checker.ts';
 import { applyTurn } from '../../src/agents/turn.ts';
@@ -202,7 +202,7 @@ for (const id of which) {
     if (GAP) await new Promise(r => setTimeout(r, GAP));   // a tailor's pace between sentences
     const t0 = Date.now();
     s.transcript.push({ t: '10:01', who: 'shop', text });
-    const run = fastMeasures(text) ?? await runAgents({ q: text, asked: last, turns: s.transcript.slice(-5, -1), garment: d.items[d.active]?.garment ?? null, garments: d.items.map(i => i.garment).filter(Boolean), today: TODAY, lang: 'hi' }, keys);
+    const run = fastMeasures(text) ?? fastAnswer(text, s.lastAsk, s.pending?.kind) ?? await runAgents({ q: text, asked: last, turns: s.transcript.slice(-5, -1), garment: d.items[d.active]?.garment ?? null, garments: d.items.map(i => i.garment).filter(Boolean), today: TODAY, lang: 'hi' }, keys);
     const tAgents = Date.now() - t0;
     console.log(`\n  🧵 "${text}"`);
     if (!run.route) { fallbacks++; console.log(`     ✖ agents failed → rules engine (${run.trace.map(x => (x.tried ?? []).join(' | ')).join(' ; ').slice(0, 200)})`); continue; }
