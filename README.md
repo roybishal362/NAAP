@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://youtu.be/u4luupmpEKQ"><img alt="Watch the 3-minute demo" src="https://img.shields.io/badge/demo-3%20min%20video-1A1917?style=for-the-badge"></a>
   <a href="https://naap-eight.vercel.app/"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-open-F2C230?style=for-the-badge&labelColor=1A1917"></a>
-  <img alt="301 tests passing" src="https://img.shields.io/badge/tests-301%20passing-116B34?style=for-the-badge">
+  <img alt="310 tests passing" src="https://img.shields.io/badge/tests-310%20passing-116B34?style=for-the-badge">
   <img alt="Node 22" src="https://img.shields.io/badge/node-22.x-339933?style=for-the-badge">
   <img alt="Runs with Docker, no keys needed" src="https://img.shields.io/badge/docker-no%20keys%20needed-2496ED?style=for-the-badge">
 </p>
@@ -50,6 +50,13 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 - **Trial changes are spoken as changes.** *"बाजू दो इंच छोटी"* becomes a proposal from the current value (15 → 13) that the tailor taps to accept. It is never written as "2". Every value also has −½, −¼, +¼, +½ buttons.
 - **Naap Check.** A value that jumps from the customer's last visit, falls outside normal sizes, or breaks body proportion is questioned on its own: *"Priya जी की छाती पिछली बार साढ़े 34 थी, अब 38। सही है?"*
 
+**Naap leads the fitting (the multi-agent call)**
+- **It asks the next thing.** After each sentence Naap reads back what it wrote and asks what is still missing, in the order a tailor serves a customer: who, phone, address, garment, cloth, each measurement, design, price, advance, date. A volunteer who had never measured anyone finished a full order this way.
+- **Phone numbers are read back digit by digit** (*"9 8 3 0 1, 2 3 4 5 6। सही है?"*). A number with the wrong count is caught: *"नंबर में 8 अंक आए, 10 चाहिए।"*
+- **Garments are never invented or kept by mistake.** *"blouse nahi banana"* removes it; *"kurta hata do, salwar banana hai"* turns the kurta into a salwar and keeps the measurements; *"hata do"* is never heard as the number 2.
+- **Tailoring words explained on the spot.** *"pleat kya hai?"*, *"mohri kya hota hai?"*: about 20 terms answered in one simple line, then Naap goes back to its question.
+- **Each garment has its own price.** *"shirt 480, pant 380"* → shirt ₹480, pant ₹380, total ₹860; one advance is taken against the total, and the bill lists each garment. With no price said, the rate card offers one per garment.
+
 **Built for how tailors speak**
 - **Their own words, two at a time.** *chhati, kamar, kandha, puri lambai, adhi lambai*, in Latin or Devanagari and in any spelling, plus the recognizer's usual slips ("west" for waist). A shop adds its own words in **Settings → My words**, and Naap shows the measurement back in that word. The screen names the next two measurements with believable examples; *"40, 17½"* fills both in order.
 - Hindi, Hinglish and Bengali numbers; the fractions साढ़े, सवा and पौने; and tailoring terms such as पूरी लंबाई, सीट की गोलाई, मुड्ढा, मोहरी, बाहें and झूल.
@@ -63,6 +70,9 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 - **Fit history:** each customer's measurements per garment over time, with the one that "fitted well" offered first next time.
 - **WhatsApp, without measurements:** a "ready" message with the balance and the shop's UPI ID, a trial call, a polite reminder. A separate **customer slip** (measurements, bill, payments, balance) is the customer's own copy.
 - **Cutter sheet** to print, with no prices or phone numbers, and the questions still open ("ask before cutting").
+- **आज का काम (today's to-do):** worked out from the book with nothing to type: late work, today's deliveries and trials, customers to tell on WhatsApp, money to collect, and tomorrow's cutting. Tap a line to open the order; tick it when done.
+- **UPI QR on every order with a balance:** made on the phone from the shop's UPI ID (Settings → UPI ID), with the amount filled in; any UPI app scans it.
+- **Reference photos and catalogue designs during the fitting:** the garment opens on its reference photo on phones and tablets, and "कैटलॉग से डिज़ाइन चुनें" sits inside the live fitting.
 - A design **catalogue** and showroom, a delivery reminder for the phone's calendar, Hindi and English, and the shop's own colour on bills.
 
 **Naap से पूछें (Ask Naap)**
@@ -132,6 +142,17 @@ flowchart LR
 | L3 Specialists (in parallel) | Customer, measurement, design & cloth, billing & dates, book (past orders) | A failed specialist's words are re-read by the app's own reader |
 | L4 Checker + plan (`src/agents/checker.ts`, `turn.ts`, `plan.ts`) | Every number must appear in the heard words; ranges and jumps are questioned; a full delivery day is warned; two customers with one name are asked apart by phone digits or area | Code: it does not fail |
 | L5 Reply (`api/ai/_agents.js`, `src/agents/pipeline.ts`) | Natural line that reads back every number written | The app's own line, built from the same facts |
+
+**Fast path: no model at all.** About a third of what a tailor says never needs a model, so it is read on the phone in
+about 0.1 s and goes through the same checker and call plan (`src/agents/fast.ts`, `src/agents/glossary.ts`):
+a sentence of measurements only (*"chhati 36, kamar 32, lambai saadhe chaudah"*), a short answer to the question Naap
+just asked (*"500 rupay"* after the price question, *"200 mila"* after the advance question, *"dukan se"*, *"haan"*,
+*"nahi"*, *"bas itna hi"*), and *"X kya hai?"*. Anything extra or unclear in the sentence goes to the agents. In the
+full scripted calls, 25 of 82 turns took the fast path.
+
+**Naap's line comes from code by default.** The read-back and next question are built from the checked facts, so
+Naap answers as soon as the agents finish; the reply model (L5) is optional (`localStorage naap.replyModel = on`).
+Naap's fixed questions are voiced when the fitting opens, so they play without waiting for the voice service.
 
 The rate card (Settings → Rate card, or More → Rate card) prices new orders and sets how many orders a day the shop finishes; the delivery and trial pickers show each day's load from it.
 
@@ -209,7 +230,7 @@ Requires Node.js 22.
 ```sh
 npm ci
 npm run dev                  # http://localhost:5173, voice API included
-npm test                     # 212 tests
+npm test                     # 310 tests
 npm run test:py              # 3 Python tests for the Vercel voice function
 npm run lint                 # 0 errors
 npm run build && npm start   # production build on http://localhost:3000
@@ -243,7 +264,9 @@ Every value can also be tapped and corrected by hand, and a keyboard mode is ava
 | **Book agent**: 16 questions and updates about past orders, plus 2 lines that must NOT go to the book | **15/16**; the miss was a busy-minute failure, which the phone now answers with its own reader |
 | Full scripted calls through every agent (A: blouse with small talk, 21 checks; B: blazer and trousers off-script, 31 checks) | A **21/21**, B **30/31** on the night of 12 December. A repeat on 13 December ran into Groq's daily free token limit on accounts 1 and 2 (see limitations) |
 | Same-name customers, rate card edits, trial date, day load, call-record deletion date | All unit-tested (`npm test`). The rate card, trial date, day-load picker and call record were also checked on screen in headless Chrome at 390 and 1024 px; the same-name question was checked by unit test only |
-| Automated tests (`npm test`) | **301 passing** |
+| **Full regression, evening of 13 December** (calls A–I: blouse with small talk, blazer and trousers, a demo blazer, book questions, a noisy shop with phone calls in between, corrections and undo, and more), with the fast path on | **148/148 slip checks** after one fix found by this run ("bas itna hi" at the new address question did not close the order). p50 **1.6 s**, p95 2.8 s per turn before voice; 25 of 82 turns on the fast path |
+| Live site, 13 December: *"shirt 480, pant 380"* then *"200 advance mila"* | Shirt ₹480, pant ₹380, total ₹860, advance ₹200; no page errors |
+| Automated tests (`npm test`) | **310 passing** |
 
 ### Earlier results (fitting screen engine)
 
@@ -342,6 +365,30 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 
 Everything except Sarvam is on a free plan. Sarvam costs ₹0.49 a minute of speech, so a 3-minute order call is about ₹1.50; without a Sarvam key Naap uses the free recognizers. Paid tiers are charged per use, not per seat.
 
+## How Naap compares (checked 29 Nov – 13 Dec 2026)
+
+| | Naap | Taive | SeamFlow | Juvee | Darzee | TailorMate |
+|---|---|---|---|---|---|---|
+| Talk instead of type | Whole fitting as a conversation | One-shot order capture | Commands and questions | Paid "AI Voice" credits | Typed | Typed |
+| Hindi / Hinglish by voice | Yes | Not listed | Not listed | Tamil, Malayalam screens | Hindi screens, typed | No |
+| Leads: asks next, checks every number | Yes | Not shown | Confirmation card | Not shown | No | No |
+| Free, no cap on orders | Yes | Free for now | Not shown | 20 orders/month | First 100 users | No |
+| Paid price | ₹99/month or ₹799/year | Later | Not shown | From ₹10,190/year | Paid tiers | ₹390–3,550 |
+
+"Not shown" means it is not on the product's public pages. What others have that Naap adds next: automatic WhatsApp
+invoices, notebook-photo import, cloth stock by the metre, and staff, GST and branches.
+
+## Plans
+
+| Plan | For | What | Price |
+|---|---|---|---|
+| Free | Every tailor | Unlimited orders, customers and bills (the book is on the phone and costs us nothing), 60 AI voice fittings a month | ₹0 |
+| Ghar | Home-based tailors with no GST, setup verified | Everything in Free, 120 AI voice fittings a month, early features | ₹0 |
+| Pro | Boutiques and luxury studios | 300 AI voice fittings a month, staff logins, GST bill, branches, automatic WhatsApp, cloud backup | ₹99/month or ₹799/year |
+
+One AI fitting costs about ₹1–2 today (an estimate, not yet measured in pilots); the target is ₹0.3 through the fast
+path, a small tuned model and volume rates. Pro pays for the free tiers.
+
 ## Known limitations
 
 - **Groq's free daily token limit** (200K tokens per model per account, refilled continuously) is the ceiling for the agents. A long eval day used most of two accounts. The live deployment now rotates across ten separate Groq accounts (about 2M tokens a day per model) and falls back account by account and then to its own rules, but a real product serving many shops would move to Groq's pay-as-you-go tier rather than many free accounts.
@@ -358,7 +405,10 @@ Everything except Sarvam is on a free plan. Sarvam costs ₹0.49 a minute of spe
 
 ## Roadmap
 
-- Test with more working tailors, and publish an accuracy log from real fittings
+- Test with 10 working tailors, and publish an accuracy log from real fittings
+- Play Store app; automatic WhatsApp receipts and stage updates (WhatsApp Business API); notebook-photo import; cloth stock
+- Marathi, Gujarati, Tamil and Telugu (Sarvam already hears 22 Indian languages)
+- Pro tier: staff and karigar logins, job cards, GST bill
 - A Bengali interface and a Bengali voice
 - Sync between a shop's devices
 - Branches and a cutter's view (shown today only as a labelled preview on sample data)
