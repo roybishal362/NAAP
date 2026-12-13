@@ -91,5 +91,7 @@ for (const line of LINES) {
   console.log(`   slip : ${after.slip}`);
   await sleep(Number(process.env.PAUSE_MS ?? 3000));
 }
+if (process.env.AFTER_JS) { console.log('\nafter:', JSON.stringify(await js(process.env.AFTER_JS))); }
+if (process.env.SHOT) { const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(shot.result.data, 'base64')); }
 console.log(`\npage errors: ${errors.length ? errors.slice(0, 8).join(' | ') : 'none'}`);
 ws.close(); chrome.kill();

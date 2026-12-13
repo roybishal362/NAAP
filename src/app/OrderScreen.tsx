@@ -254,6 +254,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   const agentEpoch = useRef(0);
   const agentFailures = useRef({ count: 0, until: 0 });
   const lastNaapLine = useRef('');
+  /** Only the question in Naap's last line (the part to repeat after answering a side question). */
+  const lastQuestion = (line: string) => { const parts = line.split(/(?<=[।?.])\s+/u).filter(Boolean); const q = parts.filter(x => /[?]\s*$/u.test(x)); return q.length ? q[q.length - 1] : line; };
   const goodbye = useRef('');
   const agentGate = useRef<(text: string, fromMic: boolean, uncertain: boolean) => boolean>(() => false);
   const agentTurn = useRef<(text: string, fromMic: boolean, rehear: Rehear | undefined, epoch: number) => Promise<void>>(async () => {});
@@ -671,7 +673,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const meaning = explainTerm(text, language);
     if (meaning) {
       deskHold.current = 0;
-      const line = [meaning, lastNaapLine.current].filter(Boolean).join(' ');
+      const line = [meaning, lastQuestion(lastNaapLine.current)].filter(Boolean).join(' ');
       s.transcript.push({ t: hhmm(), who: 'naap', text: meaning });
       setFitPrompt(screenSpeech(line, lang)); void say(line);
       return;
@@ -681,7 +683,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if (mt) {
       deskHold.current = 0;
       if (mt.expect) s.lastAsk = mt.expect;
-      const line = mt.expect ? mt.line : [mt.line, lastNaapLine.current].filter(Boolean).join(' ');
+      const line = mt.expect ? mt.line : [mt.line, lastQuestion(lastNaapLine.current)].filter(Boolean).join(' ');
       lastNaapLine.current = mt.expect ? mt.line : lastNaapLine.current;
       s.transcript.push({ t: hhmm(), who: 'naap', text: mt.line });
       setFitPrompt(screenSpeech(line, lang)); void say(line);
@@ -694,7 +696,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       if (!live.current || phaseRef.current !== 'listening') { deskHold.current = 0; return; }
       if (answer) {
         deskHold.current = 0;
-        const line = [answer, lastNaapLine.current].filter(Boolean).join(' ');
+        const line = [answer, lastQuestion(lastNaapLine.current)].filter(Boolean).join(' ');
         s.transcript.push({ t: hhmm(), who: 'naap', text: answer });
         setFitPrompt(screenSpeech(line, lang)); void say(line);
         return;
