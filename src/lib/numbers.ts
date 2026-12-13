@@ -19,9 +19,9 @@ add(10, 'das', 'dus', 'ten', 'दस');
 add(11, 'gyarah', 'gyara', 'eleven', 'ग्यारह');
 add(12, 'barah', 'bara', 'baarah', 'twelve', 'बारह');
 add(13, 'terah', 'tera', 'thirteen', 'तेरह');
-add(14, 'chaudah', 'chauda', 'fourteen', 'चौदह');
+add(14, 'chaudah', 'chauda', 'fourteen', 'चौदह', 'चौधर', 'चौदा'); // Saaras hears चौदह as चौधर in shop noise
 add(15, 'pandrah', 'pandra', 'fifteen', 'पंद्रह', 'पन्द्रह');
-add(16, 'solah', 'sola', 'sixteen', 'सोलह');
+add(16, 'solah', 'sola', 'sixteen', 'सोलह', 'सोले', 'सोला');
 add(17, 'satrah', 'satra', 'seventeen', 'सत्रह');
 add(18, 'atharah', 'athara', 'eighteen', 'अठारह');
 add(19, 'unnees', 'unnis', 'nineteen', 'उन्नीस');

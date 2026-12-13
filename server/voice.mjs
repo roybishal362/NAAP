@@ -3,9 +3,9 @@ import express from 'express';
 import { answerChat } from '../api/ai/chat.js';
 import { answerAgents } from '../api/ai/agents.js';
 import { keysFrom } from '../api/ai/_llm.js';
-import { whisperReading } from '../api/voice/transcribe.js';
+import { cloudTranscribe, earsConfigured } from '../api/voice/_ears.js';
 import { rateLimited } from '../api/voice/_guard.js';
-import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from '../api/voice/_cloudflare.js';
+import { cloudflareConfigured } from '../api/voice/_cloudflare.js';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -166,7 +166,7 @@ aiApi.use(localOnly);
 aiApi.post('/chat', (req,res) => rateLimited(req, 12) ? res.status(429).json({error:'Too many requests'}) : answerChat(req, res, key || undefined));
 // The agent pipeline (api/ai/agents.js): every account's key from .env, read per request so a pasted key works at once.
 aiApi.post('/agents', (req,res) => rateLimited(req, 90, Date.now(), 'agents:') ? res.status(429).json({error:'Too many requests'}) : answerAgents(req, res, keysFrom(envKey)));
-voiceApi.get('/providers', (_req,res) => res.json({groq:Boolean(key) || cloudflareConfigured(cfEnv()),voice:true,incrementalCaptions:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
+voiceApi.get('/providers', (_req,res) => res.json({groq:earsConfigured(envKey) || cloudflareConfigured(cfEnv()),voice:true,incrementalCaptions:true,captions:{hi:hasCaptions('hi'),en:hasCaptions('en')}}));
 voiceApi.get('/status', async (_req,res) => {
   voiceWarm();   // start the free voice too, so Naap's first sentence is not slowed by start-up
   try { await local.ready(); res.json({local:true}); } catch { res.json({local:false}); }
@@ -188,32 +188,13 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
       return res.json({text:await captions.transcribe(audio,lang)});
     }
     if (req.query.engine === 'groq') {
-      // Groq first; when it is missing, busy or failing, Cloudflare Workers AI within its daily budget; else 429 so the
-      // browser's own recognition takes over (same order as the Vercel function).
+      // Cloud ears, the same chain as the Vercel function (api/voice/_ears.js): Sarvam, Groq Whisper on every account,
+      // Cloudflare within its daily budget; else 429 so the browser's own recognition takes over.
       const env = cfEnv();
-      if (!key && !cloudflareConfigured(env)) return res.status(503).json({error:'Groq is not configured'});
-      let wait = null;
-      if (key) {
-        try {
-          const form = new FormData();
-          form.set('file',new Blob([audio],{type:'audio/wav'}),'phrase.wav');
-          form.set('model','whisper-large-v3'); if (lang !== 'auto') form.set('language',lang);
-          form.set('temperature','0'); form.set('response_format','verbose_json');
-          // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
-          const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{
-            method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(20000)
-          });
-          if (remote.ok) {
-            const result = await remote.json();
-            if (typeof result.text === 'string') return res.json(whisperReading(result));
-          } else if (remote.status === 429) wait = remote.headers.get('retry-after');
-        } catch { /* fall through to the backup */ }
-      }
-      if (cloudflareConfigured(env) && reserveCloudflare(wavSeconds(audio), env)) {
-        try { return res.json({text:await cloudflareWhisper(audio,lang,env),engine:'cloudflare'}); } catch { /* fall through */ }
-      }
-      res.set('Retry-After', wait || '20');
-      return res.status(429).json({error:'Cloud recognition unavailable'});
+      if (!earsConfigured(envKey) && !cloudflareConfigured(env)) return res.status(503).json({error:'Cloud recognition is not configured'});
+      const r = await cloudTranscribe(audio, lang, envKey, env);
+      if (r.retryAfter) res.set('Retry-After', r.retryAfter);
+      return res.status(r.status).json(r.body);
     }
     res.json({text:await local.transcribe(audio,lang)});
   } catch (e) { res.status(e.status===429?429:503).json({error:'Recognition unavailable'}); }

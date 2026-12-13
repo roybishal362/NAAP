@@ -1,0 +1,62 @@
+// Naap's ears in the cloud, shared by the Vercel function (api/voice/transcribe.js) and the local server
+// (server/voice.mjs) so both hear the same way.
+// Order, chosen by eval/agents/ears.mts on 13 Dec 2026 (synthetic tailoring phrases in shop noise at 10 dB, scored by
+// the app's own reader): Sarvam Saaras v4 95% of phrases right on voices never used for tuning (99/104), Groq Whisper
+// large-v3 46% (48/104). So: Sarvam first; Groq Whisper, rotating every Groq account, when Sarvam is missing or fails;
+// Cloudflare Whisper within its daily budget; then 429, and the phone falls back to the browser's own recognition.
+import { sarvamTranscribe } from './_sarvam.js';
+import { whisperReading } from './_whisper.js';
+import { cloudflareConfigured, cloudflareWhisper, reserveCloudflare, wavSeconds } from './_cloudflare.js';
+
+const resting = new Map(); // engine/account → epoch ms it may be used again
+let turn = 0;
+/** Tests: forget rests (as if every retry-after had passed). */
+export function resetEars() { resting.clear(); turn = 0; }
+const rests = (id) => (resting.get(id) ?? 0) > Date.now();
+const rest = (id, seconds) => resting.set(id, Date.now() + 1000 * Math.min(120, Math.max(5, Number(seconds) || 20)));
+
+export function earsConfigured(get) {
+  return Boolean(get('SARVAM_API_KEY') || get('GROQ_API_KEY') || get('GROQ_API_KEY_2') || get('GROQ_API_KEY_3'));
+}
+
+/** One WAV phrase → { status, body, retryAfter? }. `get(name)` reads a key; `cf` is the Cloudflare env (or undefined). */
+export async function cloudTranscribe(audio, lang, get, cf) {
+  let wait;
+  const sarvam = get('SARVAM_API_KEY');
+  if (sarvam && !rests('sarvam')) {
+    try { return { status: 200, body: await sarvamTranscribe(audio, { key: sarvam, lang }) }; }
+    catch (e) {
+      // 402 = credits used up, 401/403 = bad key: rest longer so every phrase is not slowed by a failing call.
+      if (e.status === 429) { wait = e.retryAfter; rest('sarvam', e.retryAfter); }
+      else if (e.status === 402 || e.status === 401 || e.status === 403) rest('sarvam', 120);
+    }
+  }
+  const keys = ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'].map(n => get(n)).filter(Boolean);
+  const start = keys.length ? turn++ % keys.length : 0;
+  for (let i = 0; i < keys.length; i++) {
+    const a = (start + i) % keys.length, id = 'groq' + a;
+    if (rests(id)) { wait ??= String(Math.ceil((resting.get(id) - Date.now()) / 1000)); continue; } // tell the phone the real wait
+    try {
+      const form = new FormData();
+      form.set('file', new Blob([audio], { type: 'audio/wav' }), 'phrase.wav');
+      form.set('model', 'whisper-large-v3');
+      if (lang !== 'auto') form.set('language', lang);
+      form.set('temperature', '0');
+      form.set('response_format', 'verbose_json');
+      // No prompt: on noisy audio Whisper recites prompt text as if it were heard (tested on a real fitting).
+      const remote = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + keys[a] }, body: form, signal: AbortSignal.timeout(15000),
+      });
+      if (remote.ok) {
+        const result = await remote.json();
+        if (typeof result.text === 'string') return { status: 200, body: whisperReading(result) };
+      } else if (remote.status === 429) { wait = remote.headers.get('retry-after'); rest(id, wait); }
+      else if (remote.status === 401 || remote.status === 403) rest(id, 120);
+    } catch { /* timeout or network: try the next account */ }
+  }
+  // `cf` undefined = process.env (Vercel); the local server passes its own .env reader.
+  if (cloudflareConfigured(cf) && reserveCloudflare(wavSeconds(audio), cf)) {
+    try { return { status: 200, body: { text: await cloudflareWhisper(audio, lang, cf), engine: 'cloudflare' } }; } catch { /* fall through */ }
+  }
+  return { status: 429, body: { error: 'busy' }, retryAfter: wait || '5' };
+}

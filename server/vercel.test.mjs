@@ -97,7 +97,8 @@ it('the global budget answers busy before the whole Groq account is used up', ()
 
 it('when Groq is busy, Cloudflare Whisper takes the phrase, within a daily budget; both down means the browser', async () => {
   const { resetCloudflareBudget, wavSeconds } = await import('../api/voice/_cloudflare.js');
-  resetRateLimits(); resetCloudflareBudget();
+  const { resetEars } = await import('../api/voice/_ears.js');
+  resetRateLimits(); resetCloudflareBudget(); resetEars();
   const realFetch = globalThis.fetch;
   const sent = [];
   // 2 s of 16 kHz mono 16-bit audio: byte rate 32,000.
@@ -117,7 +118,7 @@ it('when Groq is busy, Cloudflare Whisper takes the phrase, within a daily budge
     const over = await call(transcribe, { method: 'POST', body: clip(), query: { lang: 'hi' } });
     assert.equal(over.code, 429, 'the 3-second daily budget is used up: the browser takes over');
     assert.equal(over.headers['retry-after'], '7');
-    groq = 200;
+    groq = 200; resetEars(); // Groq's retry-after (7 s) has passed
     assert.deepEqual((await call(transcribe, { method: 'POST', body: clip() })).payload, { text: 'ग्रोक', engine: 'groq' }, 'Groq back: Groq first again');
     delete process.env.GROQ_API_KEY; resetCloudflareBudget(); sent.length = 0;
     assert.equal((await call(transcribe, { method: 'POST', body: clip() })).payload.engine, 'cloudflare', 'Cloudflare alone works too');
