@@ -108,6 +108,10 @@ Examples:
 "aap baithiye, chai lenge?" → small_talk true, parts []
 "Meera ji ka kitna baaki hai" → visit question, parts [book "Meera ji ka kitna baaki hai"]
 "Pinky ji ka lehenga tayyar hai, message bhej do" → visit ready, parts [book "Pinky ji ka lehenga tayyar hai, message bhej do"]
+"Kavita apna kurta le gayi" → visit pickup, parts [book "Kavita apna kurta le gayi"]
+"Sunita ne 500 de diye UPI se" (garment_on_slip null: an old order's payment) → visit pickup, parts [book "Sunita ne 500 de diye UPI se"]
+"aaj kitna paisa aaya" → visit question, parts [book "aaj kitna paisa aaya"]
+"aaj kiski delivery hai" → visit question, parts [book "aaj kiski delivery hai"]
 "haan" → control yes, answers_last_question true, parts []
 Reply in JSON.`;
 
@@ -174,7 +178,9 @@ Return JSON.`;
 }
 const BOOK = `You are the BOOK agent of Naap (Indian tailoring shop). The text asks about or updates EXISTING orders in the shop's book.
 action: balance (a customer's dues), status (where is someone's order), list (orders due today/tomorrow/this week, late, ready, to collect, open, at trial), set_status (an order is now cutting/stitching/trial/ready/delivered), pay (a customer paid an amount), remind (send a reminder or ready message), customer (show a customer), money (earnings today/this week or money owed), unknown.
-Extract: name as heard, garment key, status, amount_words and amount, method, which list, and detail = words that tell which order (a date, colour or design).
+which: due = delivery TODAY ("aaj kiski delivery"), tomorrow, week, late, ready (finished, waiting), collect (money still to take), open, trial.
+"X le gayi / le gaye / le gaya" = set_status delivered. "X ne N diye / de diye" = pay. "aaj kitna paisa aaya / kamaai" = money.
+Extract: name as heard, garment key, status, amount_words and amount, method, which list, and detail = words that tell which order or which customer (a date, colour, design, the area or home name like "Rajendra Nagar wali", or phone digits like "417 wali").
 Return JSON.`;
 
 function replyPrompt(lang) {

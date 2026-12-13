@@ -19,13 +19,13 @@ export type Intent =
   | { kind: 'list'; which: ListWhich }
   | { kind: 'money'; which: 'today' | 'week' | 'owed' }
   | { kind: 'brief' }
-  | { kind: 'balance'; name: string; garment?: string }
-  | { kind: 'choices'; name: string; garment?: string }
-  | { kind: 'where'; name: string; garment?: string }
-  | { kind: 'set'; name: string; status: Status; garment?: string }
-  | { kind: 'pay'; name: string; amount: number; method?: PaymentMethod; garment?: string }
-  | { kind: 'remind'; name: string; garment?: string }
-  | { kind: 'customer'; name: string }
+  | { kind: 'balance'; name: string; garment?: string; hint?: string }
+  | { kind: 'choices'; name: string; garment?: string; hint?: string }
+  | { kind: 'where'; name: string; garment?: string; hint?: string }
+  | { kind: 'set'; name: string; status: Status; garment?: string; hint?: string }
+  | { kind: 'pay'; name: string; amount: number; method?: PaymentMethod; garment?: string; hint?: string }
+  | { kind: 'remind'; name: string; garment?: string; hint?: string }
+  | { kind: 'customer'; name: string; hint?: string }
   | { kind: 'unknown' };
 
 export type Proposal =
@@ -106,8 +106,9 @@ export function whoIn(text: string, orders: Order[]): Who | undefined {
     const hits = matchNames(q, list);
     const top = hits[0];
     if (!top) return;
-    // Two different people match equally: not sure enough to pick.
-    if (hits[1] && hits[1].item.customerId !== top.item.customerId && hits[1].score >= top.score - 0.02) return;
+    // Two different people match equally: not sure enough to pick, unless they have the very same name (two Priyas):
+    // then the name is certain and answer() asks which one.
+    if (hits[1] && hits[1].item.customerId !== top.item.customerId && hits[1].score >= top.score - 0.02 && hits[1].item.name !== top.item.name) return;
     if (top.score >= 0.8 && (!best || top.score > best.score)) best = { name: top.item.name, customerId: top.item.customerId, score: top.score };
   };
   for (let i = 0; i < words.length; i++) {
@@ -204,6 +205,23 @@ function pick(orders: Order[], customerId: number, garment?: string) {
 }
 
 /** Computes the answer for an intent from the book. Pure: nothing is written. */
+const lastDigits = (phone?: string) => { const d = (phone ?? '').replace(/\D/g, ''); return d.length >= 4 && !/•/.test(phone ?? '') ? d.slice(-4) : ''; };
+const orderNoOf = (o: Order) => '#' + (o.id ?? '');
+/** One order per distinct customer with this name, narrowed by a hint (last phone digits, area or home name). */
+export function sameName(orders: Order[], name: string, hint?: string): Order[] {
+  const by = new Map<number, Order>();
+  for (const o of [...orders].sort((a, b) => b.createdAt - a.createdAt)) if ((o.customerName === name || o.homeName === name) && !by.has(o.customerId)) by.set(o.customerId, o);
+  let list = [...by.values()];
+  if (list.length > 1 && hint) {
+    const digits = hint.match(/\d{3,}/u)?.[0];
+    const words = hint.toLowerCase().split(/[\s,]+/u).filter(w => w.length > 2 && !/^\d+$/u.test(w));
+    const hit = list.filter(o => (digits && (o.phone ?? '').replace(/\D/g, '').endsWith(digits))
+      || words.some(w => (o.address ?? '').toLowerCase().includes(w) || (o.homeName ?? '').toLowerCase().includes(w)));
+    if (hit.length) list = hit;
+  }
+  return list;
+}
+
 export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Date(), source: Reply['source'] = 'rules', orderId?: number): Reply {
   const hi = lang === 'hi';
   const t = (h: string, e: string) => (hi ? h : e);
@@ -250,7 +268,16 @@ export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Da
     }
     case 'unknown': return { ...base, text: t('यह समझ नहीं आया। ऐसे पूछें: "आज किसकी डिलीवरी है", "प्रिया का कितना बाकी है", "प्रिया ने 300 दिए"।', 'I did not get that. Try: "Who is due today", "How much does Priya owe", "Priya paid 300".') };
   }
-  const c = custOf(intent.name);
+  // Two customers with the same name are never mixed up: a chosen order, the last phone digits or the area said decide;
+  // otherwise Naap asks which one, naming each by area and phone ending.
+  const same = sameName(orders, intent.name, intent.hint);
+  const chosen = orderId !== undefined ? orders.find(o => o.id === orderId) : undefined;
+  if (!chosen && same.length > 1) {
+    const label = (o: Order) => [o.homeName || o.address?.split(',')[0]?.trim(), lastDigits(o.phone) && t(`फ़ोन ${lastDigits(o.phone)}`, `phone ${lastDigits(o.phone)}`)].filter(Boolean).join(' · ') || orderNoOf(o);
+    return { ...base, text: t(`${N(intent.name)} नाम की ${same.length} ग्राहक हैं: ${same.slice(0, 4).map(label).join('; ')}। कौन सी? फ़ोन के आखिरी चार अंक या जगह बताइए।`,
+      `There are ${same.length} customers named ${N(intent.name)}: ${same.slice(0, 4).map(label).join('; ')}. Which one? Say the last four phone digits or the area.`), choose: same };
+  }
+  const c = chosen ?? same[0] ?? custOf(intent.name);
   if (!c) return { ...base, intent: { kind: 'unknown' }, text: t('यह ग्राहक बही में नहीं मिला।', 'That customer is not in the book.') };
   const customerId = c.customerId;
   if (intent.kind === 'customer') return { ...base, text: t(`${N(c.customerName)} की बही खोल रहे हैं।`, `Opening ${N(c.customerName)}.`), customerId };

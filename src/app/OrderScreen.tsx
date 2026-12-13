@@ -37,7 +37,7 @@ import { fillName, newCall } from '../agents/plan.ts';
 import { readRates } from '../agents/rateCard.ts';
 import { plainName } from '../agents/names.ts';
 import type { BookOut } from '../agents/types.ts';
-import { answer as answerBook, type Intent as BookIntent } from '../lib/ask.ts';
+import { answer as answerBook, understand, whoIn, type Intent as BookIntent } from '../lib/ask.ts';
 import { AgentTrace, type TraceView } from './AgentTrace.tsx';
 import { issuePrompt, type CheckIssue } from '../lib/check.ts';
 import { billTotals, type Studio } from '../lib/billing.ts';
@@ -104,16 +104,18 @@ function fitTitle(fit:SavedFit,lang:Lang) {
 
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 /** The Book agent's reading → the Ask engine's intent (src/lib/ask.ts answers it from the book on the phone). */
-function bookIntent(b: BookOut): BookIntent {
-  const name = b.name ? plainName(b.name) : '';
+function bookIntent(b: BookOut, heard?: string): BookIntent {
+  // The agent sometimes drops the name ("How much does Neha owe?" → name null): the book on the phone finds it.
+  const name = b.name ? plainName(b.name) : heard ?? '';
   const garment = b.garment ?? undefined;
+  const hint = b.detail ?? undefined;   // "phone 417", "Rajendra Nagar wali": tells two customers of the same name apart
   switch (b.action) {
-    case 'balance': return name ? { kind: 'balance', name, garment } : { kind: 'money', which: 'owed' };
-    case 'status': return name ? { kind: 'where', name, garment } : { kind: 'list', which: b.which ?? 'open' };
+    case 'balance': return name ? { kind: 'balance', name, garment, hint } : { kind: 'money', which: 'owed' };
+    case 'status': return name ? { kind: 'where', name, garment, hint } : { kind: 'list', which: b.which ?? 'open' };
     case 'list': return { kind: 'list', which: b.which ?? 'due' };
-    case 'set_status': return name && b.status ? { kind: 'set', name, status: b.status, garment } : { kind: 'unknown' };
-    case 'pay': return name && b.amount ? { kind: 'pay', name, amount: b.amount, method: b.method === 'upi' || b.method === 'cash' ? b.method : undefined, garment } : { kind: 'unknown' };
-    case 'remind': return name ? { kind: 'remind', name, garment } : { kind: 'unknown' };
+    case 'set_status': return name && b.status ? { kind: 'set', name, status: b.status, garment, hint } : { kind: 'unknown' };
+    case 'pay': return name && b.amount ? { kind: 'pay', name, amount: b.amount, method: b.method === 'upi' || b.method === 'cash' ? b.method : undefined, garment, hint } : { kind: 'unknown' };
+    case 'remind': return name ? { kind: 'remind', name, garment, hint } : { kind: 'unknown' };
     case 'customer': return name ? { kind: 'customer', name } : { kind: 'unknown' };
     case 'money': return { kind: 'money', which: /week|hafte|हफ़्ते|हफ्ते/iu.test(b.detail ?? '') ? 'week' : /owed|baaki|baki|udhaar|बाकी|उधार/iu.test(b.detail ?? '') ? 'owed' : 'today' };
     default: return { kind: 'unknown' };
@@ -716,13 +718,19 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if (out.action === 'repeat') { finish(lastNaapLine.current); return; }
     if (out.action === 'offer-fit') { deskHold.current = 0; handleTextRef.current('pichla naap lo', false, false, undefined, true); setTrace({ ...view, ms: performance.now() - started }); return; }
     if (out.action === 'same-design') { deskHold.current = 0; handleTextRef.current('पिछला डिज़ाइन लगाओ', false, false, undefined, true); setTrace({ ...view, ms: performance.now() - started }); return; }
+    // The book agent failed on a busy minute: the phone's own reader (the one Ask uses) answers the question.
+    if (out.action !== 'book' && run.route?.parts.some(p => p.agent === 'book') && !run.out.book && !hasContent(draftRef.current)) {
+      const book = await db.orders.toArray(), own = understand(text, book);
+      if (own.kind !== 'unknown') { finish(answerBook({ ...own, ...('name' in own && { hint: text }) }, book, language).text); return; }
+    }
     if (out.action === 'book' && out.book) {
-      const intent = bookIntent(out.book);
+      const book = await db.orders.toArray();
+      const intent = bookIntent(out.book, out.book.name ? undefined : whoIn(text, book)?.name);
       if (!hasContent(draftRef.current) && onAsk && intent.kind !== 'unknown') {
         // Nothing on the slip yet: Ask Naap opens with the answer (lists, payments and status changes need a tap there).
         deskHold.current = 0; session.current?.stop(); onAsk(text, { intent: intent.kind, name: 'name' in intent ? intent.name : undefined }); return;
       }
-      const reply = answerBook(intent, await db.orders.toArray(), language);
+      const reply = answerBook(intent, book, language);
       finish(reply.text);
       return;
     }

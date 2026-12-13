@@ -116,3 +116,20 @@ it('recognizes garment names next to punctuation and never substitutes another g
   assert.match(result.text, /No matching garment/);
   assert.equal(result.proposal, undefined);
 });
+
+it('same name: two Priyas are never mixed up; digits or area pick one, else Naap asks which', () => {
+  const base = { items: [{ garment: 'blouse', measurements: {} }], status: 'stitching' as const, updatedAt: 1, price: 500 };
+  const orders = [
+    { ...base, id: 1, customerId: 1, customerName: 'Priya', phone: '9830112417', address: 'Rajendra Nagar, Patna', createdAt: 1, advance: 100 },
+    { ...base, id: 2, customerId: 2, customerName: 'Priya', phone: '9431100902', address: 'Station Road', createdAt: 2, advance: 400 },
+  ] as unknown as Parameters<typeof answer>[1];
+  const NOW = new Date('2026-12-13T10:00:00');
+  const ask = answer({ kind: 'balance', name: 'Priya' }, orders, 'hi', NOW);
+  assert.equal(ask.choose?.length, 2);
+  assert.match(ask.text, /2 ग्राहक/u);
+  assert.match(ask.text, /2417/u);
+  assert.match(ask.text, /Station Road/u);
+  assert.match(answer({ kind: 'balance', name: 'Priya', hint: 'Priya 2417 wali ka kitna baaki' }, orders, 'hi', NOW).text, /₹400/u);
+  assert.match(answer({ kind: 'balance', name: 'Priya', hint: 'station road wali Priya' }, orders, 'en', NOW).text, /₹100/u);
+  assert.match(answer({ kind: 'balance', name: 'Priya' }, orders, 'en', NOW, 'rules', 2).text, /₹100/u, 'a tapped choice decides');
+});

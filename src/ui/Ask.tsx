@@ -58,7 +58,9 @@ export function Ask({ lang, orders, shop, initial, speakInitial, hint, speechLan
     if (!question) return;
     const id = Date.now();
     setTurns((l) => [...l, { id, q: question, voice }]);
-    let reply = answer(understand(question, ordersRef.current), ordersRef.current, lang);
+    const heard = understand(question, ordersRef.current);
+    // The question's own words ("417 wali", "Rajendra Nagar wali") tell two customers of the same name apart.
+    let reply = answer('name' in heard ? { ...heard, hint: question } : heard, ordersRef.current, lang);
     // Handed over by the Naap Call front desk, which already understood who and what: no second cloud call needed.
     const known = question === initial ? hintIntent(hint) : undefined;
     if (reply.intent.kind === 'unknown' && known) reply = answer(known, ordersRef.current, lang, new Date(), 'ai');
