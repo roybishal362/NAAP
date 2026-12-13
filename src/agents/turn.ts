@@ -70,7 +70,7 @@ export function applyTurn(t: TurnIn): TurnOut {
   if (!c.phone && s.lastAsk === 'phone') {
     const ph = phoneFrom(c.heard);
     if (ph) { c.phone = ph; c.done.push(lang === 'hi' ? 'फ़ोन नंबर' : 'phone number'); c.book = undefined; c.ignored = false; }
-    else if ((c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length >= 4) { c.phoneUnclear = true; c.ignored = false; }
+    else if ((c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length >= 4) { c.phoneUnclear = true; c.ignored = false; c.book = undefined; }
   }
 
   // ---- the open question: yes / no / undo / done / more / skip ----
@@ -95,7 +95,7 @@ export function applyTurn(t: TurnIn): TurnOut {
     } else if (p.result) {
       if (p.kind === 'value' || p.kind === 'fit') { const w = writeResult(d, conv, undefined, p.result); d = w.draft; landed = w.landed; }
       else d = draftLevel(d, p.result);
-      facts.done.push(p.kind === 'price' ? H(lang, 'दाम लिख दिया', 'price written') : p.kind === 'date' && p.iso ? dateLabel(p.iso, lang) : H(lang, 'लिख दिया', 'written'));
+      facts.done.push(p.kind === 'customer' && p.result?.phone ? H(lang, 'फ़ोन नंबर', 'phone number') : p.kind === 'price' ? H(lang, 'दाम लिख दिया', 'price written') : p.kind === 'date' && p.iso ? dateLabel(p.iso, lang) : H(lang, 'लिख दिया', 'written'));
     }
   } else if ((c.control === 'no' || c.control === 'done') && (p?.kind === 'more' || s.adding && !c.writes.length && !c.garment)) {
     s.adding = false;
