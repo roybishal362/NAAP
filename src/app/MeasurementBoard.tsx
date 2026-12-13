@@ -24,7 +24,7 @@ type Props = {
 
 export function MeasurementBoard({update,draft,lang,landed,previous,flagged,unchecked=[],provisional,awaiting,unclear,heardValue,noWords,processing,onItem,onEdit,carried=[],onConfirmCarried}:Props) {
   const [picker,setPicker]=useState<'all'|'heard'|null>(null);
-  const [photoView,setPhotoView]=useState(()=>!!(item.referencePhotoId || item.catalogueTitle));
+  const [photoView,setPhotoView]=useState(()=>{const it=draft.items[draft.active];return !!(it?.referencePhotoId || it?.catalogueTitle);});
   const hi=lang==='hi';
   const item=draft.items[draft.active];
   const values=item.measurements;
