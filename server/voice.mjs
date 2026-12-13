@@ -202,7 +202,8 @@ voiceApi.post(['/caption','/transcribe'], acceptWav, async (req,res) => {
 
 /* ------------------------------------------------------------------ Naap's voice
    Natural speech, free by default: Microsoft Edge neural voices through edge-tts (no key, no account).
-   If SARVAM_API_KEY is ever set, Sarvam Bulbul is used instead. Only fixed interface prompts are cached on disk,
+   Sarvam Bulbul (paid) is used instead only when NAAP_SARVAM_VOICE=1 and SARVAM_API_KEY are both set: the Sarvam key
+   alone is for recognition and must not change the voice. Only fixed interface prompts are cached on disk,
    so repeated lines ("लिख दूँ?") play instantly and are fetched only once.
    When neither works this answers 503 and the app uses the browser's own voice. */
 export const FREE_VOICES = {
@@ -257,7 +258,7 @@ voiceApi.post('/speak', speakJson, async (req,res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.replace(/[\u0000-\u001f]+/g,' ').trim() : '';
   const lang = ['hi','en','bn'].includes(req.body?.lang) ? req.body.lang : 'hi';
   if (!text || text.length > 400) return res.sendStatus(400);
-  const apiKey = envKey('SARVAM_API_KEY');
+  const apiKey = envKey('NAAP_SARVAM_VOICE') === '1' ? envKey('SARVAM_API_KEY') : '';
   // NAAP_FREE_VOICE=0 turns the free Edge voice off (offline installs, tests); the app then uses the browser voice.
   // 501 means “no natural voice on this server” (the app stops asking); 503 is a passing failure (it asks again next time).
   if (!apiKey && process.env.NAAP_FREE_VOICE === '0') return res.status(501).json({error:'Natural voice is off'});

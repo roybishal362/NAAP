@@ -86,8 +86,11 @@ it('speaks with Sarvam, only caches fixed prompts, validates input and reports w
     process.env.SARVAM_API_KEY = '';
     process.env.NAAP_FREE_VOICE = '0';
     assert.equal((await say({ text: 'नमस्ते', lang: 'hi' })).status, 501, 'no voice service: the app falls back to the browser');
-    delete process.env.NAAP_FREE_VOICE;
     process.env.SARVAM_API_KEY = 'fixture-sarvam';
+    assert.equal((await say({ text: 'नमस्ते', lang: 'hi' })).status, 501, 'the Sarvam key alone (for recognition) does not switch the voice');
+    assert.equal(calls.length, 0);
+    delete process.env.NAAP_FREE_VOICE;
+    process.env.NAAP_SARVAM_VOICE = '1';
     assert.equal((await say({ text: '', lang: 'hi' })).status, 400);
     assert.equal((await say({ text: 'x'.repeat(401), lang: 'hi' })).status, 400);
     const first = await say({ text: 'छाती 34। लिख दूँ?', lang: 'hi' });
@@ -108,6 +111,7 @@ it('speaks with Sarvam, only caches fixed prompts, validates input and reports w
     if (originalKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = originalKey;
     delete process.env.NAAP_VOICE_CACHE;
     delete process.env.NAAP_ENV_FILE;
+    delete process.env.NAAP_SARVAM_VOICE;
     await new Promise(resolve => server.close(resolve));
     rmSync(cache, { recursive: true, force: true });
   }

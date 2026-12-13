@@ -112,7 +112,7 @@ Code on the phone decides what is written: no model can put a number on the slip
 
 ```mermaid
 flowchart LR
-  M[Counter mic] --> E[L1 Ears<br/>Sarvam Saaras v4 →<br/>Groq Whisper ×3 accounts →<br/>Cloudflare → browser]
+  M[Counter mic] --> E[L1 Ears<br/>Sarvam Saaras v4 →<br/>Groq Whisper ×10 accounts →<br/>Cloudflare → browser]
   E --> O[L2 Orchestrator<br/>gpt-oss-120b<br/>splits the sentence by topic]
   O --> C[Customer]
   O --> MS[Measurement]
@@ -242,7 +242,7 @@ Every value can also be tapped and corrected by hand, and a keyboard mode is ava
 | **Reply agent (L5)**: 24 fact sets, Hindi and English, real model | The model's own wording kept **23/24** times (acks) and **22/22** (questions); the one replaced line was a spelling variant. **No line said a number, name or fact that was not written**: the code check replaced the ones that tried (an ack once claimed "phone number written" for a new customer; it is now refused and tested). p95 715 ms. |
 | **Book agent**: 16 questions and updates about past orders, plus 2 lines that must NOT go to the book | **15/16**; the miss was a busy-minute failure, which the phone now answers with its own reader |
 | Full scripted calls through every agent (A: blouse with small talk, 21 checks; B: blazer and trousers off-script, 31 checks) | A **21/21**, B **30/31** on the night of 12 December. A repeat on 13 December ran into Groq's daily free token limit on accounts 1 and 2 (see limitations) |
-| Same-name customers, rate card edits, trial date, day load, call-record deletion date | Unit-tested (`npm test`) and checked in headless Chrome at 390 and 1024 px |
+| Same-name customers, rate card edits, trial date, day load, call-record deletion date | All unit-tested (`npm test`). The rate card, trial date, day-load picker and call record were also checked on screen in headless Chrome at 390 and 1024 px; the same-name question was checked by unit test only |
 | Automated tests (`npm test`) | **301 passing** |
 
 ### Earlier results (fitting screen engine)
@@ -293,6 +293,8 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `GROQ_API_KEY` | empty | Cloud recognition with Whisper large-v3 (Groq free plan), and the Ask Naap fallback (`openai/gpt-oss-20b`) |
+| `GROQ_API_KEY_2` … `GROQ_API_KEY_10` | empty | More Groq accounts for the agents and recognition. Each must be a separate Groq organization, because limits are per organization, not per key |
+| `GEMINI_API_KEY` | empty | Last cloud fallback for agents that never see names or phone numbers |
 | `CF_ACCOUNT_ID`, `CF_API_TOKEN` | empty | Backup recognizer on Cloudflare Workers AI when Groq is busy (Vercel and self-hosted) |
 | `CF_DAILY_MINUTES` | `180` | Audio minutes a day the backup may use (the free allowance is about 214) |
 | `NAAP_VOICE` | `en-US-EmmaMultilingualNeural` | Naap's voice, e.g. `hi-IN-SwaraNeural`, `hi-IN-MadhurNeural`, `bn-IN-TanishaaNeural` |
@@ -301,7 +303,8 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 | `NAAP_HOSTS` | empty | Self-hosting: extra host names the server answers to, comma-separated |
 | `HOST` | `127.0.0.1` | Address the server listens on (`0.0.0.0` inside Docker) |
 | `NAAP_ALLOWED_ORIGINS` | empty | Other sites allowed to use this voice API, comma-separated (e.g. a stage deployment) |
-| `SARVAM_API_KEY` | empty | Optional paid alternative voice. Leave empty. |
+| `SARVAM_API_KEY` | empty | First cloud recognizer: Sarvam Saaras v4 with 50 tailoring key terms (₹0.49 a minute). Without it, recognition starts at Groq Whisper |
+| `NAAP_SARVAM_VOICE` | empty | `1` makes the local server speak with Sarvam Bulbul (paid) instead of the free Edge voice. The Sarvam key alone never changes the voice |
 | `NAAP_PYTHON` | `python` | Python for the local recognizer and voice workers |
 | `NAAP_MODEL` | `.voice-model` | An existing faster-whisper model folder |
 | `NAAP_THREADS` | up to 4 | CPU threads for local recognition |
@@ -329,7 +332,7 @@ All settings are optional. Copy `.env.example` to `.env` to start.
 | [Groq](https://console.groq.com/docs/rate-limits), Whisper large-v3 | Cloud recognition | Free plan, rate-limited | Cloudflare backup if configured, local Whisper if installed, otherwise the browser |
 | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/), Whisper large-v3 turbo | Backup recognition | Free daily allowance, then about $0.0005 a minute; capped by `CF_DAILY_MINUTES` | The browser |
 | [Sarvam](https://docs.sarvam.ai) Saaras v4 | First cloud recognizer | ₹0.49 a minute, billed per second (₹100 free credit) | Groq Whisper, then Cloudflare, then the browser |
-| Groq, `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, up to 3 accounts | The call's agents and Ask Naap | Free plan: per model, 8K tokens a minute and 200K a day | The next account or model; then Gemini for agents that never see names; then the app's own rules |
+| Groq, `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, up to 10 accounts (each a separate Groq organization) | The call's agents and Ask Naap | Free plan: per model, 8K tokens a minute and 200K a day | The next account or model; then Gemini for agents that never see names; then the app's own rules |
 | Groq, `openai/gpt-oss-20b` | Ask Naap, for questions the rules cannot read | Free plan | The rules still answer what they can; otherwise Naap says it did not understand and shows example questions |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) with [Collabora's small Hindi model](https://huggingface.co/collabora/faster-whisper-small-hindi) | Offline recognition | Free, runs on a CPU | Browser speech service |
 | Browser Web Speech API | Fallback recognition | Free | Type the values |
@@ -341,7 +344,7 @@ Everything except Sarvam is on a free plan. Sarvam costs ₹0.49 a minute of spe
 
 ## Known limitations
 
-- **Groq's free daily token limit** (200K tokens per model per account, refilled continuously) is the ceiling for the agents. A long eval day used most of two accounts. The app falls back account by account and then to its own rules, but a shop using Naap all day needs Groq's pay-as-you-go tier.
+- **Groq's free daily token limit** (200K tokens per model per account, refilled continuously) is the ceiling for the agents. A long eval day used most of two accounts. The live deployment now rotates across ten separate Groq accounts (about 2M tokens a day per model) and falls back account by account and then to its own rules, but a real product serving many shops would move to Groq's pay-as-you-go tier rather than many free accounts.
 
 - **Accuracy on real speech is not yet measured at scale.** The strongest numbers come from synthetic speech and one real recording. Accuracy will vary with other speakers, accents and background noise.
 - **Bengali and Hindi mixing is the main weak spot.** On the real recording, the bottom measurement was heard as 18, and the tailor's note says 49.

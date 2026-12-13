@@ -115,14 +115,15 @@ export function localAck(f: Facts, lang: Lang): string {
   const parts: string[] = [];
   const list = (xs: string[]) => xs.length > 1 ? xs.slice(0, -1).join(', ') + (hi ? ' और ' : ' and ') + xs.at(-1) : xs[0] ?? '';
   const what = done.length > 4 ? (hi ? `${list(done.slice(-3))} समेत ${done.length} चीज़ें लिख लीं` : `wrote ${done.length} things, including ${list(done.slice(-3))}`)
-    : done.length ? (hi ? `${list(done)} लिख लिया` : `Wrote ${list(done)}`) : '';
+    : done.length ? (hi ? `${list(done)} लिख लिया` : `wrote ${list(done)}`) : '';
   if (named) {
     const who = status ? (hi ? `{name} ${status} हैं` : `{name} is a ${status}`) : (hi ? '{name} का ऑर्डर' : "{name}'s order");
     parts.push(what ? `${who}, ${what}` : who);
   } else if (what) parts.push(what);
   if (f.warn) parts.push(f.warn);
   if (f.steer) parts.push(f.steer);
-  const line = parts.filter(Boolean).join(hi ? '। ' : '. ');
+  const joined = parts.filter(Boolean).join(hi ? '। ' : '. ');
+  const line = hi ? joined : joined.charAt(0).toUpperCase() + joined.slice(1);
   return line ? line + (/[।.!?]$/u.test(line) ? '' : hi ? '।' : '.') : '';
 }
 

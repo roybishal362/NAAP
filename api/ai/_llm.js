@@ -1,4 +1,4 @@
-// The model pool behind Naap's agents. Capacity = 3 Groq accounts × 3 models. Each pair has its own free limit
+// The model pool behind Naap's agents. Capacity = up to 10 Groq accounts × 3 models. Each pair has its own free limit
 // (Groq's rate-limits page and headers, checked 13 Dec 2026): 30 requests a minute, 1,000 a day (refilled
 // continuously), 8,000 tokens a minute and 200,000 tokens a day. gpt-oss prompts are cached by Groq and cached tokens
 // do not count, so an orchestrator call costs ~740 counted tokens (1,479 sent, 1,024 cached, 281 out); qwen has no

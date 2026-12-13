@@ -510,4 +510,7 @@ test('reply safety: nothing from the question is acknowledged, the language matc
   const m = { done: ['लंबाई 14', 'छाती 36', 'कमर 32'], ask: 'आगे का गला कैसा रखना है?' };
   assert.equal(safeReply({ ack: 'तीन नाप लिख लिए, आख़िरी कमर 32।', question: 'आगे का गला कैसा रखना है?' }, m, 'hi'), 'लंबाई 14, छाती 36 और कमर 32 लिख लिया। आगे का गला कैसा रखना है?');
   assert.equal(safeReply({ ack: 'लंबाई 14, छाती 36 और कमर 32 लिख ली।', question: 'आगे का गला कैसा रखना है?' }, m, 'hi'), 'लंबाई 14, छाती 36 और कमर 32 लिख ली। आगे का गला कैसा रखना है?');
+  // the app's own English line: a capital only at the start of the sentence
+  assert.equal(localLine({ done: ['{name}', 'new customer', 'blouse'], ask: 'Phone number?' }, 'en'), '{name} is a new customer, wrote blouse. Phone number?');
+  assert.equal(localLine({ done: ['length 14', 'chest 36', 'waist 32', 'hip 38', 'shoulder 14'] }, 'en'), 'Wrote 5 things, including waist 32, hip 38 and shoulder 14.');
 });
