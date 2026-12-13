@@ -62,6 +62,10 @@ it('without the model, Naap\'s own rules still route the first sentence', () => 
   assert.equal(bill.intent, 'billing');
   assert.equal(rulesDesk('blouse', [])!.intent, 'fitting');
   assert.equal(rulesDesk('chai le aao', []), undefined);
+  // a pickup names a garment but is a book action, not a new fitting (seen when every model account was resting)
+  assert.equal(rulesDesk('Kavita apna kurta le gayi', [])!.intent, 'status');
+  assert.equal(rulesDesk('कविता अपना कुर्ता ले गई', [])!.intent, 'status');
+  assert.equal(rulesDesk('Kavita ka kurta banana hai', [])!.intent, 'fitting');
 });
 
 it('replies: confirmation, memory, and the next question', () => {

@@ -20,7 +20,11 @@ import { nameKey } from '../../src/lib/translit.ts';
 import { answer } from '../../src/lib/ask.ts';
 
 const env = parseEnv(readFileSync(new URL('../../.env', import.meta.url), 'utf8'));
-const keys = keysFrom(n => n === 'GROQ_API_KEY_3' ? '' : env[n]?.trim());   // account 3 is kept for the demo
+// Which accounts to test on: NAAP_EVAL_KEYS=4,5,6 (default 1,2). Account 3 is never used: it is kept for the demo.
+const allowed = new Set((process.env.NAAP_EVAL_KEYS || '1,2').split(',').map(x => x.trim()).filter(x => x !== '3'));
+const keys = keysFrom(n => allowed.has(n === 'GROQ_API_KEY' ? '1' : n.slice('GROQ_API_KEY_'.length)) ? env[n]?.trim() : '');
+console.log('accounts:', [...allowed].join(','), '· keys found:', keys.groq.length);
+const GAP = Number(process.env.NAAP_EVAL_GAP_MS || 0);
 const TODAY = '2026-12-13';
 const customer = (id, name, phone, extra = {}) => ({ id, name, key: nameKey(name), phone, createdAt: 0, ...extra });
 const BOOK = {
@@ -179,6 +183,7 @@ for (const id of which) {
     await new Promise(res => setTimeout(res, Number(process.env.PAUSE_MS ?? 0)));
     const t0 = Date.now();
     s.transcript.push({ t: '10:01', who: 'shop', text });
+    if (GAP) await new Promise(r => setTimeout(r, GAP));   // a tailor's pace between sentences
     const run = await runAgents({ q: text, asked: last, turns: s.transcript.slice(-5, -1), garment: d.items[d.active]?.garment ?? null, garments: d.items.map(i => i.garment).filter(Boolean), today: TODAY, lang: 'hi' }, keys);
     const tAgents = Date.now() - t0;
     console.log(`\n  🧵 "${text}"`);

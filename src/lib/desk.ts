@@ -107,7 +107,10 @@ const ARRIVAL = /(?<![\p{L}\p{M}])(?:aa gayi|aa gayin|aa gaye|aa gai|aayi|aayin|
 /** On the fitting screen a sentence about a garment, a measurement, someone arriving or "naam X" is a fitting,
  *  unless it plainly asks the book. The model and the rules both read "Sharma aunty ka kurta" and "Seema ji aa gayi,
  *  blouse" as "show me this customer" and sent the tailor to Ask Naap in the middle of a fitting. */
+/** "Kavita apna kurta le gayi": a pickup names a garment but is about the book, not a new fitting. */
+const PICKUP = /(?<![\p{L}\p{M}])(?:le\s+gay[ie]e?|le\s+gaye|le\s+gai|ले\s+गई|ले\s+गयी|ले\s+गए|ले\s+गये|picked\s+up|took\s+(?:her|his|the))(?![\p{L}\p{M}])/iu;
 export function fittingFirst(intent: DeskIntent, heard: string, garments: string[]): DeskIntent {
+  if (PICKUP.test(heard) && !FITTING_WORDS.test(heard)) return intent;
   if (BOOK_INTENTS.includes(intent) && !BOOK_WORDS.test(heard) && (garments.length > 0 || FITTING_WORDS.test(heard) || ARRIVAL.test(heard))) return 'fitting';
   return intent;
 }
@@ -201,7 +204,8 @@ export function rulesDesk(text: string, orders: Order[]): DeskReading | undefine
   const name = 'name' in intent ? intent.name : undefined;
   const map: Partial<Record<typeof intent.kind, DeskIntent>> = { balance: 'billing', where: 'status', list: 'status', brief: 'status', pay: 'payment', customer: 'customer', choices: 'customer', set: 'status', money: 'billing' };
   const garments = heardGarments(text);
-  const kind = map[intent.kind] && fittingFirst(map[intent.kind]!, text, garments) || bookQuestion(text);
+  const kind = map[intent.kind] && fittingFirst(map[intent.kind]!, text, garments) || bookQuestion(text)
+    || (PICKUP.test(text) && !FITTING_WORDS.test(text) ? 'status' : undefined);
   if (kind && kind !== 'fitting') return { intent: kind, name: name ?? spokenOwner(text), garments: [], say: '', source: 'rules' };
   // A fitting: the name as she said it ("Anjali Verma"), never the closest name in the book ("Anjali Shrivastava").
   if (kind || garments.length || FITTING_WORDS.test(text) || ARRIVAL.test(text)) {
