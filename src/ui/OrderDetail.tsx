@@ -8,9 +8,10 @@ import type { Item } from '../lib/parse.ts';
 // The order: where it is, what's being made, the money, the customer's fit history, the cutter sheet, every change.
 // Three postures: full page (phone), drawer (laptop), counter (tablet). Every write has undo.
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { materialAmount, money, type Material } from '../lib/billing.ts';
-import { changeOrder, db, deleteOrder, restoreRemoved, type Order } from '../lib/db.ts';
+import { changeOrder, db, deleteOrder, recordGoesAt, restoreRemoved, type Order } from '../lib/db.ts';
+import { DayLoadPicker } from './DayLoadPicker.tsx';
 import type { Draft } from '../lib/draft.ts';
 import { pieceFitLines, fieldLabel, fmtDate, garmentFields, garmentLabel, receiptText, type Lang } from '../lib/format.ts';
 import { CutterAttachments } from '../app/GarmentWorkTools.tsx';
@@ -28,6 +29,32 @@ import type { Shop } from './types.ts';
 import { nm } from '../lib/names.ts';
 
 const SavedFittingAudio=lazy(()=>import('../app/FittingAudioNote.tsx').then(m=>({default:m.SavedFittingAudio})));
+
+/** The call behind this order: its important points, the audio and every line, until 30 days after delivery. */
+function CallRecord({ o, lang }: { o: Order; lang: Lang }) {
+  const t = tr(lang);
+  const audio = useLiveQuery(() => o.uid ? db.calls.get(o.uid).then(x => x ?? null) : null, [o.uid]);
+  const conv = o.conversation;
+  if (!conv && !audio) return null;
+  const goes = recordGoesAt(o);
+  const when = goes ? new Date(goes).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'long' }) : '';
+  const secs = audio ? Math.round(audio.parts.reduce((s, p) => s + p.ms, 0) / 1000) : 0;
+  return <details className="card card-pad call-record">
+    <summary className="order-summary"><I n="mic" s={20} />{t('बातचीत का रिकॉर्ड', 'Call record')}{conv && <span className="t-meta"> · {t(`${conv.lines.length} बातें`, `${conv.lines.length} lines`)}</span>}{secs > 0 && <span className="t-meta"> · {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}</summary>
+    <p className="t-meta">{goes ? t(`${when} को अपने-आप हट जाएगा (डिलीवरी के 30 दिन बाद)।`, `Deleted by itself on ${when} (30 days after delivery).`)
+      : t('डिलीवरी के 30 दिन बाद अपने-आप हट जाएगा। सिर्फ़ इसी फ़ोन पर है, बैकअप में नहीं।', 'Deleted by itself 30 days after delivery. On this phone only, not in backups.')}</p>
+    {!!conv?.summary?.length && <><h3 className="t-label">{t('ज़रूरी बातें', 'Important points')}</h3><ul className="call-points">{conv.summary.map((p, i) => <li key={i}>{p}</li>)}</ul></>}
+    {audio && audio.parts.map((p, i) => <CallAudioPart key={i} blob={p.blob} label={audio.parts.length > 1 ? t(`हिस्सा ${i + 1}`, `Part ${i + 1}`) : t('आवाज़', 'Audio')} />)}
+    {conv && <ol className="call-lines">{conv.lines.map((l, i) => <li key={i} className={l.who}><span className="t-meta">{l.t} · {l.who === 'naap' ? 'Naap' : t('दुकान', 'Shop')}</span> {l.text}</li>)}</ol>}
+    <button className="btn btn-quiet btn-sm" onClick={() => { if (confirm(t('यह बातचीत और उसकी आवाज़ अभी हटाएँ? वापस नहीं आएगी।', 'Delete this call record and its audio now? It cannot be undone.'))) void changeOrder(o.id!, x => ({ ...x, conversation: undefined, updatedAt: Date.now() })).then(() => o.uid ? db.calls.delete(o.uid) : undefined); }}>
+      <I n="close" s={16} />{t('अभी हटाएँ', 'Delete now')}</button>
+  </details>;
+}
+function CallAudioPart({ blob, label }: { blob: Blob; label: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => { const url = URL.createObjectURL(blob); setSrc(url); return () => URL.revokeObjectURL(url); }, [blob]);
+  return src ? <label className="call-audio"><span className="t-label">{label}</span><audio controls preload="metadata" src={src} /></label> : null;
+}
 
 /** Change the status with a timeline entry and an undo toast. */
 export function useStatusChange(lang: Lang) {
@@ -86,6 +113,7 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
       {o.phone && !/•/.test(o.phone) && <a className="btn btn-secondary btn-sm" href={'tel:' + o.phone.replace(/[^\d+]/g, '')}><I n="phone" s={18} />{t('फ़ोन', 'Call')}</a>}
       <span className={'chip ' + (late ? 'chip-late' : o.delivery && dueText(o, lang) === t('आज', 'Today') ? 'chip-live' : 'chip-outline')}><I n={late ? 'alert' : 'calendar'} />
         {late ? t(`लेट · ${lateDays(o)} दिन`, `Late · ${lateDays(o)} d`) : (o.delivery ? t('डिलीवरी ', 'Due ') + dueText(o, lang) : t('तारीख नहीं', 'No date'))}</span>
+      {o.trial && o.status !== 'delivered' && <span className="chip chip-outline"><I n="tape" />{t('ट्रायल ', 'Trial ')}{fmtDate(o.trial, lang)}</span>}
       {o.rush && <span className="chip chip-due"><I n="clock" />{t('ज़रूरी', 'Urgent')}</span>}
     </div>
   </header>;
@@ -220,6 +248,7 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
 
   return <div className={mode === 'drawer' ? 'card-pad stack' : 'main stack'} style={{ gap: 16 }}>
     {head}{stepper}{items}{actions}{readyCard}{cutter}{ledger}
+    <CallRecord o={o} lang={lang} />
     <details><summary className="order-summary">{t('ऑर्डर का इतिहास','Order history')}</summary>{timeline}</details>
     <details><summary className="order-summary">{t('ऑर्डर के अन्य विकल्प','More order actions')}</summary>{more}</details>{sheets}
   </div>;
@@ -354,6 +383,7 @@ function BillSheet({ o, lang, onClose }: { o: Order; lang: Lang; onClose: () => 
   const [price, setPrice] = useState(o.price !== undefined ? String(o.price) : '');
   const [advance, setAdvance] = useState(o.advance !== undefined ? String(o.advance) : '');
   const [delivery, setDelivery] = useState(o.delivery ?? '');
+  const [trial, setTrial] = useState(o.trial ?? '');
   const [rush, setRush] = useState(!!o.rush);
   const [version] = useState(o.updatedAt);
   const [error,setError] = useState(false);
@@ -364,7 +394,7 @@ function BillSheet({ o, lang, onClose }: { o: Order; lang: Lang; onClose: () => 
   const valid = okNum(price) && okNum(shipping) && okNum(advance) && mats.every((m) => m.name.trim() && m.quantity >= 0 && m.rate >= 0);
   return <Sheet title={t('बिल और तारीख', 'Bill and date')} onClose={onClose}>
     <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (!valid) return;
-      try { await changeOrder(o.id!, (x) => ({ ...x, shipping: num(shipping), price: num(price), advance: num(advance), delivery: delivery || undefined, rush: rush || undefined, materials: mats.length ? mats.map((m) => ({ ...m, name: m.name.trim() })) : undefined, updatedAt: Date.now() }),version);
+      try { await changeOrder(o.id!, (x) => ({ ...x, shipping: num(shipping), price: num(price), advance: num(advance), delivery: delivery || undefined, trial: trial || undefined, rush: rush || undefined, materials: mats.length ? mats.map((m) => ({ ...m, name: m.name.trim() })) : undefined, updatedAt: Date.now() }),version);
         onClose(); } catch { setError(true); } }}>
       {error && <p role="alert">{t('बिल सेव नहीं हुआ। बंद करके नया बिल देखें।','Could not save. Reopen to see the current bill.')}</p>}
       <label className="field">{t('डिलीवरी शुल्क (₹)','Shipping (₹)')}<input inputMode="decimal" value={shipping} onChange={e=>setShipping(e.target.value)} /></label>
@@ -377,7 +407,8 @@ function BillSheet({ o, lang, onClose }: { o: Order; lang: Lang; onClose: () => 
         <input aria-label={t('रेट', 'Rate')} className="search" style={{ width: 80 }} inputMode="decimal" value={m.rate} onChange={(e) => setMats(mats.map((x, j) => j === i ? { ...x, rate: Number(e.target.value) || 0 } : x))} />
         <button type="button" className="btn btn-quiet btn-sm" aria-label={t('हटाओ', 'Remove')} onClick={() => setMats(mats.filter((_, j) => j !== i))}><I n="close" s={16} /></button></div>)}
       <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setMats([...mats, { name: '', quantity: 1, unit: 'pc', rate: 0 }])}><I n="plus" s={16} />{t('सामान जोड़ें', 'Add extra')}</button></div>
-      <label className="field">{t('डिलीवरी की तारीख', 'Delivery date')}<input type="date" value={delivery} onChange={(e) => setDelivery(e.target.value)} /></label>
+      <DayLoadPicker lang={lang} label={t('डिलीवरी की तारीख', 'Delivery date')} value={delivery || undefined} onPick={v => setDelivery(v ?? '')} skipId={o.id} />
+      <DayLoadPicker lang={lang} label={t('ट्रायल की तारीख', 'Trial date')} value={trial || undefined} onPick={v => setTrial(v ?? '')} skipId={o.id} days={14} />
       <label className="check"><input type="checkbox" checked={rush} onChange={(e) => setRush(e.target.checked)} />{t('ज़रूरी ऑर्डर', 'Urgent order')}</label>
       <button className="btn btn-primary btn-lg" disabled={!valid}><I n="check" s={20} />{t('सेव करो', 'Save')}</button>
     </form>

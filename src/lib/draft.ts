@@ -21,6 +21,8 @@ export interface Draft {
   shipping?: number;
   advance?: number;
   delivery?: string;
+  /** The trial (fitting) date, YYYY-MM-DD. */
+  trial?: string;
   orderedOn?: string;
   rush?: boolean;
   notes?: string;

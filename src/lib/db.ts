@@ -14,6 +14,9 @@ export type { Status };
 export const STATUSES: Status[] = STAGES;
 
 export interface FittingClip {blob:Blob;expiresAt:number}
+/** The call's own audio (the counter microphone: tailor and customer), kept with its order until 30 days after
+ *  delivery, to settle "we never said that". One part per microphone session; never in backups, never uploaded. */
+export interface CallAudio { orderUid: string; at: number; parts: { blob: Blob; at: number; ms: number }[] }
 export interface Customer extends Contact { designPreferences?:DesignPreference[]; id?: number; uid?: string; key: string; createdAt: number }
 export interface Order extends OrderHistory {
   fittingRecord?:import('./fittingRecord.ts').FittingRecord;
@@ -33,6 +36,8 @@ export interface Order extends OrderHistory {
   shipping?: number;
   advance?: number;
   delivery?: string;
+  /** The trial (fitting) date agreed with the customer, YYYY-MM-DD. */
+  trial?: string;
   orderedOn?: string;
   rush?: boolean;
   notes?: string;
@@ -46,6 +51,7 @@ class NaapDB extends Dexie {
   orders!: Table<Order, number>;
   designs!: Table<Design, number>;
   clips!: Table<FittingClip & {orderUid:string},string>;
+  calls!: Table<CallAudio, string>;
   photos!: Table<{ id: string; data: string }, string>;
   constructor() {
     super(dbName);
@@ -64,6 +70,7 @@ class NaapDB extends Dexie {
       });
     this.version(4).stores({ photos: 'id' });
     this.version(5).stores({ clips:'orderUid, expiresAt' });
+    this.version(6).stores({ calls:'orderUid, at' });
   }
 }
 
@@ -74,6 +81,45 @@ if (typeof window!=='undefined') {
   window.addEventListener('pageshow',expire);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) expire();});
   window.setInterval(expire,60000);
+  const sweep=()=>{void sweepCallRecords().catch(()=>{});};
+  db.on('ready',()=>{setTimeout(sweep,3000);});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) sweep();});
+  window.setInterval(sweep,3600000);
+}
+
+/** Days a call record (its transcript, important points and audio) is kept after the order is delivered. */
+export const KEEP_AFTER_DELIVERY_DAYS = 30;
+/** However long an order stays open, call audio never stays longer than this. */
+export const CALL_AUDIO_MAX_DAYS = 180;
+const DAY_MS = 864e5;
+/** When an order's call record goes: 30 days after it was delivered. Undefined while the order is still open. */
+export function recordGoesAt(o: Pick<Order, 'status' | 'statusHistory' | 'updatedAt'>): number | undefined {
+  if (o.status !== 'delivered') return undefined;
+  const at = [...(o.statusHistory ?? [])].reverse().find(h => h.status === 'delivered')?.at ?? o.updatedAt;
+  return at + KEEP_AFTER_DELIVERY_DAYS * DAY_MS;
+}
+/** Deletes call records that are due: audio of orders delivered 30+ days ago (or deleted, or 180+ days old), and the
+ *  transcript + important points of orders delivered 30+ days ago. Runs on open, on return to the app, and hourly. */
+export async function sweepCallRecords(now = Date.now()) {
+  let removed = 0;
+  for (const c of await db.calls.toArray()) {
+    const o = await db.orders.where('uid').equals(c.orderUid).first();
+    const goes = o ? recordGoesAt(o) : now;
+    if ((goes !== undefined && goes <= now) || c.at + CALL_AUDIO_MAX_DAYS * DAY_MS <= now) { await db.calls.delete(c.orderUid); removed++; }
+  }
+  const old = await db.orders.where('status').equals('delivered').filter(o => !!o.conversation).toArray();
+  for (const o of old) {
+    const goes = recordGoesAt(o);
+    if (goes !== undefined && goes <= now) { await db.orders.update(o.id!, { conversation: undefined }); removed++; }
+  }
+  return removed;
+}
+/** Keeps a call's audio with the order it became. */
+export async function saveCallAudio(orderUid: string, parts: CallAudio['parts'], at = Date.now()) {
+  const kept = parts.filter(p => p.blob.size > 0).slice(0, 20);
+  if (!kept.length || kept.reduce((s, p) => s + p.blob.size, 0) > 25e6) return false;
+  await db.calls.put({ orderUid, at, parts: kept });
+  return true;
 }
 
 /** Resolve an order only when the supplied contact details identify one customer. */
@@ -137,7 +183,7 @@ export async function saveDraft(d: Draft, fallbackName: string, studio: Studio =
       customerId: cust.id!, customerName: cust.name, phone: cust.phone, address: cust.address, homeName: cust.homeName,
       studio: { shopName: studio.shopName.trim() || 'Naap', tailorName: studio.tailorName, shopPhone: studio.shopPhone, shopAddress: studio.shopAddress },
       items: kept,
-      materials: d.materials, price: d.price, shipping: d.shipping, advance: d.advance, delivery: d.delivery, orderedOn: d.orderedOn, rush: d.rush, notes: d.notes,
+      materials: d.materials, price: d.price, shipping: d.shipping, advance: d.advance, delivery: d.delivery, trial: d.trial, orderedOn: d.orderedOn, rush: d.rush, notes: d.notes,
       ...(record?.lines.length && {fittingRecord:{at:now,confirmedBy:'operator' as const,lang:record.lang,lines:[...record.lines]}}),
       status: 'new', createdAt: now, updatedAt: now,
       uid: d.sessionUid ?? newUid(), statusHistory: [{ at: now, status: 'new' }],
@@ -190,10 +236,10 @@ export interface Removed { customers: Customer[]; orders: Order[] }
 
 /** Deletes an order for real and returns it, so the screen can offer Undo. */
 export async function deleteOrder(id: number): Promise<Removed> {
-  return db.transaction('rw', db.orders, db.clips, db.photos, async () => {
+  return db.transaction('rw', db.orders, db.clips, db.calls, db.photos, async () => {
     const o = await db.orders.get(id);
     if (!o) return { customers: [], orders: [] };
-    if(o.uid) await db.clips.delete(o.uid);
+    if(o.uid) { await db.clips.delete(o.uid); await db.calls.delete(o.uid); }
     await db.orders.delete(id);
     return { customers: [], orders: [o] };
   });
@@ -201,10 +247,11 @@ export async function deleteOrder(id: number): Promise<Removed> {
 
 /** Deletes a customer and every order of theirs (the right to be forgotten), returning them for Undo. */
 export async function deleteCustomer(id: number): Promise<Removed> {
-  return db.transaction('rw', db.customers, db.orders, db.clips, db.photos, async () => {
+  return db.transaction('rw', db.customers, db.orders, db.clips, db.calls, db.photos, async () => {
     const c = await db.customers.get(id);
     const orders = await db.orders.where('customerId').equals(id).toArray();
     await db.clips.bulkDelete(orders.flatMap(o=>o.uid ? [o.uid] : []));
+    await db.calls.bulkDelete(orders.flatMap(o=>o.uid ? [o.uid] : []));
     await db.orders.bulkDelete(orders.map((o) => o.id!));
     await db.customers.delete(id);
     return { customers: c ? [c] : [], orders };

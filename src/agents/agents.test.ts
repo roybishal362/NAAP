@@ -440,3 +440,61 @@ test('phone: the answer to the phone question is the number, whichever agent it 
   assert.equal(r('unka number 98301 23456'), 'customer');
   assert.equal(r('Pinky 98301 23456 ka hisaab'), 'book');
 });
+
+test('trial date: a date said for the trial lands in the trial field, not in the notes', () => {
+  const heard = 'trial Friday ko rakh lo';
+  const c = check(run({ parts: [{ agent: 'billing', text: heard }] }, {
+    billing: { price_words: null, price: null, advance_words: null, advance: null, method: null, lace_words: null, lace_amount: null, cups_from: null, rush: null,
+      dates: [{ words: 'Friday', when: 'weekday', weekday: 'friday', next_week: false, n: null, month: null, by: 'customer', status: 'asked', kind: 'trial' }] },
+  }), heard, blouse(), TODAY, 'hi');
+  const out = applyTurn({ checked: c, draft: blouse(), state: newCall(), conv: new Conversation(), lang: 'hi', card: DEFAULT_RATES, due: () => 0 });
+  assert.equal(out.draft.trial, '2026-12-18');
+  assert.equal(out.draft.delivery, undefined);
+  assert.ok(!(out.draft.notes ?? '').includes('ट्रायल'));
+});
+
+test('rate card: an edited price is logged with its time, stops being an example, and drives the quote', async () => {
+  const { setRate, addGarment, cleanCard, rateOf } = await import('./rateCard.ts');
+  const card = setRate(DEFAULT_RATES, 'kurti', 520, 1000);
+  assert.equal(card.garments.kurti, 520);
+  assert.ok(!card.examples.includes('kurti'));
+  assert.deepEqual(card.changes, [{ at: 1000, key: 'kurti', from: 450, to: 520 }]);
+  assert.equal(quote({ garment: 'kurti', quantity: 2 }, {}, 'en', card)!.total, 1040);
+  assert.equal(quote({ garment: 'kurti' }, {}, 'en', card)!.example, false);
+  assert.equal(setRate(card, 'kurti', 520), card, 'the same price is not a change');
+  assert.equal(setRate(card, 'kurti', -5), card, 'a negative price is refused');
+  const blouse2 = setRate(card, 'blousePlain', 380, 2000);
+  assert.equal(quote({ garment: 'blouse' }, {}, 'en', blouse2)!.total, 380);
+  // capacity: clamped to 1..30, and "max" is never below normal/season
+  const cap = setRate(DEFAULT_RATES, 'capacity.season', 6);
+  assert.equal(cap.capacity.season, 6);
+  assert.equal(cap.capacity.max, 6);
+  assert.equal(capacityOn('2026-12-20', cap), 6);   // wedding season
+  assert.equal(rateOf(setRate(DEFAULT_RATES, 'capacity.normal', 0), 'capacity.normal'), 1);
+  // a garment added to the card is priced
+  const added = addGarment({ ...DEFAULT_RATES, garments: { blouse: 350 } }, 'kurti', 480);
+  assert.equal(added.garments.kurti, 480);
+  // a broken saved card falls back number by number
+  const clean = cleanCard({ garments: { kurti: -1, 'bad key': 9, shirt: 700 } as Record<string, number>, blousePlain: Number.NaN, capacity: { normal: 3, season: 2, max: 1 } });
+  assert.equal(clean.garments.kurti, 450);
+  assert.equal(clean.garments.shirt, 700);
+  assert.ok(!('bad key' in clean.garments));
+  assert.equal(clean.blousePlain, DEFAULT_RATES.blousePlain);
+  assert.equal(clean.capacity.max, 3);
+});
+
+test('day load: open orders due per day against the card, delivered and the order itself skipped', async () => {
+  const { dayLoads, levelOf } = await import('../lib/dayLoad.ts');
+  assert.equal(levelOf(0, 2, 4), 'free');
+  assert.equal(levelOf(1, 2, 4), 'last');
+  assert.equal(levelOf(2, 2, 4), 'full');
+  assert.equal(levelOf(4, 3, 4), 'over');
+  const orders = [
+    { id: 1, delivery: '2026-12-14', status: 'new' }, { id: 2, delivery: '2026-12-14', status: 'stitching' },
+    { id: 3, delivery: '2026-12-14', status: 'delivered' }, { id: 4, delivery: '2026-12-15', status: 'new' },
+  ];
+  const card = { ...DEFAULT_RATES, seasons: [] };
+  const days = dayLoads(orders, new Date('2026-12-14T09:00:00'), 3, card);
+  assert.deepEqual(days.map(d => [d.day, d.count, d.level]), [['2026-12-14', 2, 'full'], ['2026-12-15', 1, 'last'], ['2026-12-16', 0, 'free']]);
+  assert.equal(dayLoads(orders, new Date('2026-12-14T09:00:00'), 1, card, 2)[0].count, 1, 'editing order 2 does not count itself');
+});

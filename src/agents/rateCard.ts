@@ -20,7 +20,11 @@ export interface RateCard {
   seasons: { from: string; to: string; label: string }[];
   /** True for the example prices nobody has confirmed yet (shown as "example" on screen). */
   examples: string[];
+  /** Every price the shop changed, newest last (kept to the last 60). Orders already booked keep the price they were
+   *  booked at; only new quotes use the new card. */
+  changes?: RateChange[];
 }
+export interface RateChange { at: number; key: string; from: number; to: number }
 
 export const DEFAULT_RATES: RateCard = {
   garments: {
@@ -43,10 +47,61 @@ export function readRates(store: Pick<Storage, 'getItem'> | undefined = globalTh
     const saved = store?.getItem(KEY);
     if (!saved) return DEFAULT_RATES;
     const v = JSON.parse(saved) as Partial<RateCard>;
-    return { ...DEFAULT_RATES, ...v, garments: { ...DEFAULT_RATES.garments, ...v.garments }, capacity: { ...DEFAULT_RATES.capacity, ...v.capacity } };
+    return cleanCard(v);
   } catch { return DEFAULT_RATES; }
 }
 export function saveRates(card: RateCard, store: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage) { store?.setItem(KEY, JSON.stringify(card)); }
+export function resetRates(store: Pick<Storage, 'removeItem'> | undefined = globalThis.localStorage) { store?.removeItem(KEY); }
+
+const price = (n: unknown, fallback: number) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n) : fallback;
+/** A saved or restored card, with every number checked: a broken value falls back to the default. */
+export function cleanCard(v: Partial<RateCard> | undefined): RateCard {
+  if (!v || typeof v !== 'object') return DEFAULT_RATES;
+  const garments: Record<string, number> = { ...DEFAULT_RATES.garments };
+  for (const [k, n] of Object.entries(v.garments ?? {})) if (/^[a-z_]{2,24}$/.test(k)) garments[k] = price(n, garments[k] ?? 0);
+  const cap = { ...DEFAULT_RATES.capacity, ...v.capacity };
+  const capacity = { normal: Math.max(1, price(cap.normal, 2)), season: Math.max(1, price(cap.season, 3)), max: Math.max(1, price(cap.max, 4)) };
+  capacity.max = Math.max(capacity.max, capacity.normal, capacity.season);
+  const day = /^\d\d-\d\d$/;
+  const seasons = Array.isArray(v.seasons) ? v.seasons.filter(x => x && day.test(x.from) && day.test(x.to)).map(x => ({ from: x.from, to: x.to, label: String(x.label ?? '').slice(0, 40) })) : DEFAULT_RATES.seasons;
+  return {
+    garments, capacity, seasons,
+    blouseDesigned: price(v.blouseDesigned, DEFAULT_RATES.blouseDesigned), blousePlain: price(v.blousePlain, DEFAULT_RATES.blousePlain),
+    latkanEach: price(v.latkanEach, DEFAULT_RATES.latkanEach), cupsFromShop: price(v.cupsFromShop, DEFAULT_RATES.cupsFromShop),
+    examples: Array.isArray(v.examples) ? v.examples.filter(k => typeof k === 'string') : DEFAULT_RATES.examples,
+    ...(Array.isArray(v.changes) && { changes: v.changes.filter(c => c && typeof c.at === 'number' && typeof c.key === 'string').slice(-60) }),
+  };
+}
+
+/** A price key on the card: a garment name, or one of the blouse/latkan/cups/capacity numbers. */
+export type RateKey = string;
+export function rateOf(card: RateCard, key: RateKey): number | undefined {
+  if (key in card.garments) return card.garments[key];
+  if (key === 'blouseDesigned' || key === 'blousePlain' || key === 'latkanEach' || key === 'cupsFromShop') return card[key];
+  if (key.startsWith('capacity.')) return card.capacity[key.slice(9) as keyof RateCard['capacity']];
+  return undefined;
+}
+/** The card with one number changed: the change is logged with its time, and the price stops being an "example". */
+export function setRate(card: RateCard, key: RateKey, to: number, at = Date.now()): RateCard {
+  const from = rateOf(card, key);
+  const n = Math.round(to);
+  if (!Number.isFinite(n) || n < 0 || n >= 1e6 || from === n) return card;
+  const next: RateCard = { ...card, garments: { ...card.garments }, capacity: { ...card.capacity } };
+  if (key.startsWith('capacity.')) {
+    const k = key.slice(9) as keyof RateCard['capacity'];
+    next.capacity[k] = Math.max(1, Math.min(n, 30));
+    next.capacity.max = Math.max(next.capacity.max, next.capacity.normal, next.capacity.season);
+  } else if (key === 'blouseDesigned' || key === 'blousePlain' || key === 'latkanEach' || key === 'cupsFromShop') next[key] = n;
+  else next.garments[key] = n;
+  next.examples = card.examples.filter(k => k !== key && !(key.startsWith('blouse') && k === 'blouse'));
+  next.changes = [...(card.changes ?? []), { at, key, from: from ?? 0, to: rateOf(next, key) ?? n }].slice(-60);
+  return next;
+}
+/** A garment the shop makes that is not on the card yet. */
+export function addGarment(card: RateCard, key: string, amount: number, at = Date.now()): RateCard {
+  if (!/^[a-z_]{2,24}$/.test(key) || key in card.garments) return card;
+  return setRate({ ...card, garments: { ...card.garments, [key]: 0 } }, key, amount, at);
+}
 
 export interface Extras { laceAmount?: number; latkanCount?: number; cupsFrom?: 'customer' | 'shop' }
 export interface Quote { total: number; lines: { label: string; amount: number }[]; example: boolean }

@@ -1,7 +1,7 @@
 // Real addresses for every screen, so a page can be refreshed, bookmarked, shared and reached with the back button:
 //   /                    the website
 //   /app                 Today          /app/orders[/12]     /app/customers[/3]   /app/money   /app/ask
-//   /app/catalogue       /app/showroom  /app/settings        /app/preview         /app/more    /app/fitting
+//   /app/catalogue       /app/showroom  /app/settings  /app/rates  /app/preview         /app/more    /app/fitting
 // The workspace flags (?sample, ?demo) ride along on every address, so the sample shop stays the sample shop.
 import type { OrdersFilter, Screen } from '../ui/types.ts';
 
@@ -14,7 +14,7 @@ export function toPath(sc: Screen): string {
     case 'today': return APP;
     case 'order': return `${APP}/orders/${sc.id}`;
     case 'customer': return `${APP}/customers/${sc.id}`;
-    case 'orders': case 'customers': case 'money': case 'ask': case 'catalogue': case 'showroom': case 'settings': case 'preview': case 'more': case 'fitting':
+    case 'orders': case 'customers': case 'money': case 'ask': case 'catalogue': case 'showroom': case 'settings': case 'rates': case 'preview': case 'more': case 'fitting':
       return `${APP}/${sc.name}`;
   }
 }
@@ -47,6 +47,7 @@ export function fromUrl(pathname: string, search: string): Screen | undefined {
     case 'catalogue': return { name: 'catalogue' };
     case 'showroom': return { name: 'showroom' };
     case 'settings': return { name: 'settings' };
+    case 'rates': return { name: 'rates' };
     case 'preview': {
       const section = q.get('section');
       return section === 'branches' || section === 'uniforms' ? { name: 'preview', section } : { name: 'preview' };

@@ -1,0 +1,20 @@
+.dayload { display: grid; gap: 8px; }
+.dayload-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 64px; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.dayload-day { scroll-snap-align: start; display: grid; justify-items: center; gap: 2px; padding: 8px 4px; min-height: 104px; border-radius: var(--r-ctl, 8px); border: 0;
+  background: var(--surface, #fff); box-shadow: inset 0 0 0 1.5px var(--line, #E2DDD3); color: var(--ink, #242529); font: inherit; cursor: pointer; position: relative; }
+.dayload-day b { font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dayload-day .dl-wd, .dayload-day .dl-mo { font-size: 12px; color: var(--ink-3, #6A655B); }
+.dayload-day .dl-n { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dayload-day .dl-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--sunken, #EFEBE3); overflow: hidden; }
+.dayload-day .dl-bar i { display: block; height: 100%; background: var(--ok-solid, #17803D); }
+.dayload-day.last .dl-bar i { background: var(--due-solid, #A85300); }
+.dayload-day.full .dl-bar i, .dayload-day.over .dl-bar i { background: var(--late, #B3261E); }
+.dayload-day.full, .dayload-day.over { background: var(--late-bg, #FCEBE9); }
+.dayload-day.full .dl-n, .dayload-day.over .dl-n { color: var(--late, #B3261E); }
+.dayload-day .dl-season { position: absolute; top: 4px; right: 6px; font-size: 11px; color: var(--tape-edge, #81663b); }
+.dayload-day[aria-selected="true"] { background: var(--ink, #242529); color: var(--on-ink, #fff); box-shadow: none; }
+.dayload-day[aria-selected="true"] .dl-wd, .dayload-day[aria-selected="true"] .dl-mo, .dayload-day[aria-selected="true"] .dl-n { color: var(--on-ink-2, #CFC8BB); }
+.dayload-day:focus-visible { outline: 3px solid var(--chalk-line, #6F8BDB); outline-offset: 2px; }
+.dayload-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dayload-other { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-3, #6A655B); }
+.dayload-other input { min-height: 44px; padding: 0 10px; border-radius: var(--r-ctl, 8px); border: 0; box-shadow: inset 0 0 0 1.5px var(--line-strong, #8E887C); background: var(--surface, #fff); color: var(--ink, #242529); font: inherit; }

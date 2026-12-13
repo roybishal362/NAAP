@@ -708,3 +708,24 @@ svg.i.s16 { width: 16px; height: 16px; stroke-width: 1.9; } svg.i.s28 { width: 2
 /* English screens: the Devanagari on the language buttons is drawn with the phone's own font, so an English page never
    downloads the 700 kB Devanagari web font just for two letters. Hindi screens use the brand font as before. */
 .nx:lang(en) .langsw button:first-child, .nx:lang(en) .onb-lang button:first-child b { font-family: "Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", "Mangal", system-ui, sans-serif; }
+
+/* Rate card */
+.rate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rate-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.rate-row:last-child { border-bottom: 0; }
+.rate-name { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rate-input { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.rate-input { color: var(--ink-3); font-weight: 600; }
+.rate-input input { width: 96px; min-height: 48px; text-align: right; font: inherit; font-size: 17px; font-weight: 600; color: var(--ink); padding: 6px 12px; border-radius: var(--r-ctl); border: 0; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--surface); }
+.rate-input input:focus-visible { outline: 3px solid var(--chalk-line); outline-offset: 1px; }
+.rate-changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+/* Call record on the order page */
+.call-record { display: grid; gap: 10px; }
+.call-record > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.call-points { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.call-audio { display: grid; gap: 4px; }
+.call-audio audio { width: 100%; }
+.call-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 360px; overflow-y: auto; }
+.call-lines li { padding: 6px 10px; border-radius: var(--r-ctl); background: var(--sunken); }
+.call-lines li.naap { background: var(--tape-soft); }

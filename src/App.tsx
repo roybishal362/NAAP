@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Onboarding } from './ui/Onboarding.tsx';
 import { saveBackup, SettingsPage, snapshot } from './ui/SettingsPage.tsx';
+import { RateCardPage } from './ui/RateCardPage.tsx';
 import { Catalogue, DesignGallery } from './app/Catalogue.tsx';
 import { addDesign } from './lib/catalogue.ts';
 import { emptyDraft, type Draft } from './lib/draft.ts';
@@ -156,7 +157,8 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
     case 'money': body = <MoneyScreen orders={orders} lang={lang} shop={shop} onOpen={openOrder} />; break;
     case 'ask': body = <Ask key={screen.q ?? ''} lang={lang} speechLang={s.speechLang} orders={orders} shop={shop} initial={screen.q} speakInitial={screen.voice} hint={screen.hint} onOpen={openOrder} onCustomer={(id) => go({ name: 'customer', id })} onFilter={(f) => go({ name: 'orders', filter: f })} />; break;
     case 'catalogue': body = <div className="main wide"><Catalogue lang={lang} onShow={() => go({ name: 'showroom' })} onChoose={async (d) => { try { fitting(addDesign(emptyDraft(), await designWithPhoto(d))); } catch { toast({ text: t('फ़ोटो सहेज नहीं पाए। फिर कोशिश करें।', 'Could not save the photo. Please try again.') }); } }} /></div>; break;
-    case 'settings': body = <SettingsPage s={s} set={set} />; break;
+    case 'settings': body = <SettingsPage s={s} set={set} onRates={() => go({ name: 'rates' })} />; break;
+    case 'rates': body = <RateCardPage lang={lang} onBack={() => history.back()} />; break;
     case 'preview': body = <Suspense fallback={<p className="main" role="status">{t('खुल रहा है…', 'Opening preview…')}</p>}><Preview lang={lang} section={screen.section} /></Suspense>; break;
     case 'more': body = <More lang={lang} go={go} onLang={switchLang} />; break;
     default: body = <>{backupDue && <div className="main nudge-wrap"><div className="nudge" role="status"><I n="box" s={20} /><span>{s.lastBackupAt ? t('एक हफ़्ते से बैकअप नहीं बना', 'No backup for a week') : t('अभी तक बैकअप नहीं बना', 'No backup yet')}</span>
@@ -190,7 +192,7 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
         <div className="grp">{t('झलक', 'Preview')} <b>· {t('नमूना', 'Sample')}</b></div>
         <nav><button aria-current={at(['preview'])} onClick={() => go({ name: 'preview' })}><I n="building" s={20} /><span>{t('बड़ी दुकान / ब्रांच', 'Bigger shops')}</span></button>
           {!sampleShop && <button onClick={() => location.assign('/app?sample&lang='+lang)}><I n="store" s={20} /><span>{t('नमूना दुकान', 'Sample shop')}</span></button>}</nav>
-        <div className="foot"><nav><button aria-current={at(['settings'])} onClick={() => go({ name: 'settings' })}><I n="sliders" s={20} /><span>{t('सेटिंग', 'Settings')}</span></button></nav></div>
+        <div className="foot"><nav><button aria-current={at(['settings', 'rates'])} onClick={() => go({ name: 'settings' })}><I n="sliders" s={20} /><span>{t('सेटिंग', 'Settings')}</span></button></nav></div>
       </aside>
       <header className="topbar">
         <Omni lang={lang} onSubmit={async (q) => { const hit = matchNames(q, await db.customers.toArray())[0]; if (hit && hit.score >= 0.9 && q.trim().split(/\s+/).length <= 2) go({ name: 'customer', id: hit.item.id! }); else go({ name: 'ask', q }); }} />
@@ -200,12 +202,12 @@ function Shell({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void })
         <Logo size={38} inverse />
         {fitBtn('')}
         {nav.slice(0, 4).map((n) => navBtn(n))}
-        <button aria-current={at(['more', 'ask', 'catalogue', 'settings', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
+        <button aria-current={at(['more', 'ask', 'catalogue', 'settings', 'rates', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
       </nav>
       <main className="content">{body}</main>
       <nav className="bnav" aria-label={t('मुख्य मेन्यू', 'Main menu')}>
         {navBtn(nav[0])}{navBtn(nav[1])}{fitBtn('')}{navBtn(nav[2])}
-        <button aria-current={at(['more', 'money', 'ask', 'catalogue', 'settings', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
+        <button aria-current={at(['more', 'money', 'ask', 'catalogue', 'settings', 'rates', 'preview'])} onClick={() => go({ name: 'more' })}><I n="more" s={20} /><span>{t('और', 'More')}</span></button>
       </nav>
     </div>
   </>;
@@ -235,6 +237,7 @@ function More({ lang, go, onLang }: { lang: Lang; go: (s: Screen) => void; onLan
       {item('wallet', 'पैसा', 'Money', 'किसका कितना बाकी, क्या मिला', 'Who owes what, what came in', () => go({ name: 'money' }))}
       {item('mic', 'Naap से पूछें', 'Ask Naap', 'बोलकर पूछें, बोलकर बदलें', 'Ask or change things by voice', () => go({ name: 'ask' }))}
       {item('hanger', 'कैटलॉग', 'Catalogue', 'डिज़ाइन, ग्राहक को दिखाने के लिए', 'Designs to show customers', () => go({ name: 'catalogue' }))}
+      {item('rupee', 'रेट कार्ड', 'Rate card', 'सिलाई के दाम, एक दिन में कितने ऑर्डर', 'Stitching prices, orders per day', () => go({ name: 'rates' }))}
       {item('sliders', 'सेटिंग', 'Settings', 'दुकान, UPI, बैकअप, भाषा', 'Shop, UPI, backup, language', () => go({ name: 'settings' }))}
     </div>
     <div className="sec-h"><h2>{t('झलक', 'Preview')}</h2><span className="chip chip-sample">{t('नमूना', 'Sample')}</span></div>

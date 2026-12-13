@@ -29,7 +29,7 @@ import { fittingIntroduction, fittingPhrase, isNoise, namedField } from '../lib/
 import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts';
 import { prepareSpeech, primeClips, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
 import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linkedLine, recordedLines, rulesDesk, yesNo, type DeskMemory } from '../lib/desk.ts';
-import { changeOrder, db, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
+import { changeOrder, db, saveCallAudio, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
 import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
 import { check } from '../agents/checker.ts';
 import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
@@ -52,6 +52,8 @@ import { t } from './i18n.ts';
 import { Icon } from './icons.tsx';
 import { Bi, IconButton, Num, TapeWave, fmtTimer, useSeconds } from './fita.tsx';
 import { EditSheet, Sheet } from './ui.tsx';
+import { DayLoadPicker } from '../ui/DayLoadPicker.tsx';
+import { CallRecorder, callAudioOn } from '../lib/callRecorder.ts';
 
 const FittingAudioNote=lazy(()=>import('./FittingAudioNote.tsx').then(m=>({default:m.FittingAudioNote})));
 
@@ -59,7 +61,7 @@ const FittingAudioNote=lazy(()=>import('./FittingAudioNote.tsx').then(m=>({defau
 const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
 const PICK = ['blouse', 'kurti', 'kurta', 'salwar', 'shirt', 'pant', 'lehenga', 'pyjama', 'petticoat', 'churidar', 'palazzo', 'frock', 'gown', 'coat', 'waistcoat', 'safari', 'bandhgala', 'sherwani'];
 
-type Meta = 'customerName' | 'phone' | 'price' | 'advance' | 'notes' | 'delivery';
+type Meta = 'customerName' | 'phone' | 'price' | 'advance' | 'notes' | 'delivery' | 'trial';
 type EditTarget = { kind: 'm'; item: number; key: FieldKey; suggested?:number } | { kind: 'meta'; key: Meta } | null;
 
 export interface OrderScreenProps {
@@ -196,6 +198,9 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
   const [slipNo, setSlipNo] = useState<number>(1);
 
   const session = useRef<FittingVoice | null>(null);
+  // The call's own audio, kept with the order until 30 days after delivery (Settings can switch it off).
+  const callRec = useRef(new CallRecorder());
+  const [recording, setRecording] = useState(false);
   const openingSheet=useRef(false);
   const panelRef=useRef(panel);
   useLayoutEffect(()=>{panelRef.current=panel;},[panel]);
@@ -329,6 +334,9 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     session.current?.stop();
     try {
       const o = await saveDraft(draftRef.current, lang === 'hi' ? 'ग्राहक' : 'Customer', studio, recordRef.current ? {lang,lines:fittingRecordLines(draftRef.current,lang)} : undefined,clipRef.current,rememberRef.current);
+      // The call's audio goes with the order. A fresh recorder takes over so leaving the screen cannot drop it.
+      const rec = callRec.current; callRec.current = new CallRecorder(); setRecording(false);
+      if (o.uid) { const uid = o.uid; void rec.take().then(parts => parts.length ? saveCallAudio(uid, parts) : false).catch(() => {}); }
       // Ask the browser to keep the shop's data even when the phone runs low on space.
       void navigator.storage?.persist?.().catch(() => false);
       earcon.saved();
@@ -890,7 +898,14 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       setLs(s);
       if (s === 'denied' || s === 'error') document.getElementById('cmd-in')?.focus();
     } }, providersAsked.then(p => p.groq ? preferredEngine : 'local'), setEngineStatus, micDevice, level=>{ if(meter.current) meter.current.value=level; });
-    void session.current.start();
+    const mic = session.current;
+    void mic.start().then(() => {
+      const track = mic.audioTrack;
+      if (track && callAudioOn() && live.current && session.current === mic && callRec.current.begin(track)) {
+        setRecording(true);
+        track.addEventListener('ended', () => { if (live.current) setRecording(false); }, { once: true });
+      }
+    });
     // Naap Call: a fresh slip starts like a phone call. Naap greets, then the first sentence says what to do and for whom.
     const opening = draftRef.current;
     if (!demo && !opening.customerName && !hasContent(opening)) {
@@ -957,7 +972,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     if (!demo) void warmFittingVoice();
     prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), NAME_QUESTION[voiceLang], voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
     primeClips(recordedLines(voiceLang).map((line, i) => [line, clipUrl(voiceLang, i)]), voiceLang);
-    return () => { live.current = false; verifier.current?.abort(); session.current?.stop(); session.current = null; stopSpeaking(); releaseSpeechClips(); };
+    return () => { live.current = false; verifier.current?.abort(); session.current?.stop(); session.current = null; callRec.current.discard(); stopSpeaking(); releaseSpeechClips(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1122,6 +1137,13 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
                 <b className="text-[17px] font-bold">{fmtDate(draft.delivery, lang)}</b>
               </div>
             )}
+            {draft.trial && (
+              <div className="mt-1.5 flex items-center gap-2.5 rounded-sm bg-tape-soft px-2.5 py-2">
+                <Icon name="speaker" size={20} />
+                <span className="text-[15px] font-semibold text-ink-2">{lang === 'hi' ? 'ट्रायल' : 'Trial'}</span>
+                <b className="text-[17px] font-bold">{fmtDate(draft.trial, lang)}</b>
+              </div>
+            )}
             <BillBreakdown value={draft} lang={lang} />
           </div>
         </div>
@@ -1280,6 +1302,12 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
           </div>
         )}
 
+      {recording && <p role="status" className="mx-5 mt-2 flex flex-wrap items-center gap-2 rounded-sm bg-sheet px-3 py-2 text-[15px] ring-1 ring-rule">
+        <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-[#B3261E]" />
+        <span className="font-semibold">{lang==='hi'?'बातचीत रिकॉर्ड हो रही है':'Recording this call'}</span>
+        <span className="text-ink-3">{lang==='hi'?'ऑर्डर के साथ इसी फ़ोन पर, डिलीवरी के 30 दिन बाद अपने-आप हटेगी':'Kept with the order on this phone, deleted 30 days after delivery'}</span>
+        <button type="button" className="ml-auto min-h-11 rounded-sm px-3 font-semibold underline" onClick={() => { callRec.current.discard(); setRecording(false); }}>{lang==='hi'?'मत रखो':"Don't keep"}</button>
+      </p>}
       {engineStatus==='cloud-busy' && <p role="status" className="mx-5 mt-2 rounded-sm bg-tape/25 px-3 py-2 text-[15px] font-semibold">{lang==='hi'?'ऑनलाइन पहचान व्यस्त है। अब फ़ोन की अपनी पहचान से सुन रहे हैं। आख़िरी नाप दोबारा बोलिए।':'Online recognition is busy. Now listening with the phone’s own recognition. Say the last measurement again.'}</p>}
       <details className="fitting-voice-settings mx-5"><summary>{lang==='hi'?'माइक और भाषा':'Microphone & language'} · {SPEECH_LANGS.find(l=>l.code === speechLang)?.label ?? speechLang}</summary>
       <div className="mt-2 flex items-center gap-2 text-sm text-ink-soft"><label htmlFor="fitting-language">{lang==='hi'?'बोलने की भाषा':'Speaking language'}</label>
@@ -1361,6 +1389,11 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
             <Bi hi={<span className="text-[15px] font-semibold text-ink-2">{t('delivery', lang)}</span>} />
             <b className="ml-auto text-[17px] font-bold">{draft.delivery ? fmtDate(draft.delivery, lang) : <span className="font-medium text-ink-3">—</span>}</b>
           </button>
+          <button type="button" onClick={() => setEdit({ kind: 'meta', key: 'trial' })} className="col-span-2 flex h-14 items-center gap-2.5 rounded-md bg-sheet px-3.5 text-left ring-1 ring-rule">
+            <Icon name="book" size={20} />
+            <span className="text-[15px] font-semibold text-ink-2">{lang === 'hi' ? 'ट्रायल की तारीख' : 'Trial date'}</span>
+            <b className="ml-auto text-[17px] font-bold">{draft.trial ? fmtDate(draft.trial, lang) : <span className="font-medium text-ink-3">—</span>}</b>
+          </button>
           {!draft.materials?.length && draft.shipping === undefined && (['price', 'advance'] as const).map((k) => (
             <button key={k} type="button" onClick={() => setEdit({ kind: 'meta', key: k })} className="flex h-14 items-center justify-between rounded-md bg-sheet px-3.5 ring-1 ring-rule">
               <span className="text-[15px] font-semibold text-ink-2">{t(k === 'price' ? 'stitchingFee' : k, lang)}</span>
@@ -1416,27 +1449,21 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         onClose={() => setPanel(null)} onSave={(c,id) => {
           setDraft((d) => ({ ...d, customerId:id, newCustomer:id===undefined, customerName:c.name, phone:c.phone, address:c.address, homeName:c.homeName })); setPanel(null);
         }} />}
-      {edit && edit.kind === 'meta' && edit.key === 'delivery' && (
-        <Sheet title={t('delivery', lang)} onClose={() => setEdit(null)}>
-            <div className="mb-3 grid grid-cols-4 gap-2">
-              {([[1, 'कल', 'Tomorrow'], [3, '3 दिन', '3 days'], [7, '1 हफ़्ता', '1 week'], [14, '2 हफ़्ते', '2 weeks']] as const).map(([n, hi, en]) => {
-                const day = new Date(); day.setDate(day.getDate() + n); const iso = localDay(day);
-                return <button key={n} type="button" aria-pressed={draft.delivery === iso} onClick={() => { const nd = { ...draftRef.current, delivery: iso }; draftRef.current = nd; setDraft(nd); setEdit(null); }}
-                  className="h-12 rounded-sm bg-paper-2 text-[16px] font-semibold aria-pressed:bg-ink aria-pressed:text-tape">{lang === 'hi' ? hi : en}</button>;
-              })}
-            </div>
-
-            <input type="date" aria-label={t('delivery', lang)} defaultValue={draft.delivery} onChange={(e) => setDraft({ ...draft, delivery: e.target.value || undefined })}
-              className="h-14 w-full rounded-md border border-ink-3 px-4 text-xl" />
-            <button type="button" onClick={() => setEdit(null)} className="mt-4 h-14 w-full rounded-md bg-ink font-bold text-tape">{t('done', lang)}</button>
-        </Sheet>
-      )}
-      {edit && !(edit.kind === 'meta' && edit.key === 'delivery') && (
+      {edit && edit.kind === 'meta' && (edit.key === 'delivery' || edit.key === 'trial') && (() => {
+        const key = edit.key;
+        const pick = (iso: string | undefined) => { const nd = { ...draftRef.current, [key]: iso }; draftRef.current = nd; setDraft(nd); };
+        return <Sheet title={key === 'trial' ? (lang === 'hi' ? 'ट्रायल की तारीख' : 'Trial date') : t('delivery', lang)} onClose={() => setEdit(null)}>
+          <DayLoadPicker lang={lang} value={draft[key]} onPick={pick} />
+          {draft[key] && <button type="button" onClick={() => pick(undefined)} className="mt-3 h-12 w-full rounded-md text-[16px] font-semibold text-ink-2 ring-1 ring-rule">{lang === 'hi' ? 'तारीख हटाएँ' : 'Clear the date'}</button>}
+          <button type="button" onClick={() => setEdit(null)} className="mt-4 h-14 w-full rounded-md bg-ink font-bold text-tape">{t('done', lang)}</button>
+        </Sheet>;
+      })()}
+      {edit && (edit.kind === 'm' || (edit.key !== 'delivery' && edit.key !== 'trial')) && (
         <EditSheet lang={lang}
           numeric={edit.kind === 'm' || edit.key === 'price' || edit.key === 'advance'}
           fractions={edit.kind === 'm'}
           phone={edit.kind === 'meta' && edit.key === 'phone'}
-          title={edit.kind === 'm' ? fieldLabel(edit.key, lang) : t(edit.key === 'customerName' ? 'namePh' : edit.key === 'phone' ? 'phonePh' : edit.key === 'price' ? 'stitchingFee' : edit.key, lang)}
+          title={edit.kind === 'm' ? fieldLabel(edit.key, lang) : t(edit.key === 'customerName' ? 'namePh' : edit.key === 'phone' ? 'phonePh' : edit.key === 'price' ? 'stitchingFee' : edit.key === 'trial' ? 'delivery' : edit.key, lang)}
           value={edit.kind === 'm' ? (edit.suggested ?? draft.items[edit.item].measurements[edit.key]) : draft[edit.key]}
           onSave={saveEdit} onClose={() => setEdit(null)} />
       )}

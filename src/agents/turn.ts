@@ -172,7 +172,7 @@ export function applyTurn(t: TurnIn): TurnOut {
   if (c.dates.length && !live.length && !ask) ask = { text: H(lang, 'तो कौन सा दिन ठीक रहेगा?', 'Which day works then?'), key: 'date' };
   const date = live.at(-1);
   if (date && date.kind === 'trial') {
-    d = { ...d, notes: [d.notes, H(lang, `ट्रायल ${dateLabel(date.iso, lang)}`, `trial ${dateLabel(date.iso, lang)}`)].filter(Boolean).join('; ') };
+    d = { ...d, trial: date.iso };
     facts.done.push(H(lang, `ट्रायल ${dateLabel(date.iso, lang)}`, `trial ${dateLabel(date.iso, lang)}`));
   } else if (date) {
     const load = t.due(date.iso), cap = capacityOn(date.iso, t.card);

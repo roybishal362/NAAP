@@ -12,6 +12,7 @@ import { getMyWords, setMyWords } from '../lib/words.ts';
 import { relTime, tr } from './kit.tsx';
 import { many } from '../lib/format.ts';
 import { localDay } from '../lib/schedule.ts';
+import { callAudioOn, setCallAudioOn } from '../lib/callRecorder.ts';
 
 export const BRANDS = ['#792C4B', '#1F3A6E', '#0E5E5A', '#7A4A0E', '#2F5D2A', '#5A2A6E'];
 type Snapshot = Backup & { settings: Settings };
@@ -41,7 +42,7 @@ export async function saveBackup(data: object, name: string): Promise<'shared' |
   return 'downloaded';
 }
 
-export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+export function SettingsPage({ s, set, onRates }: { s: Settings; set: (p: Partial<Settings>) => void; onRates?: () => void }) {
   const lang = s.lang, t = tr(lang);
   const input = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
@@ -49,14 +50,15 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
   const setBefore = (b: Snapshot | undefined) => { beforeRestore = b; setBeforeState(b); };
   const upiOk = !s.upiId || Boolean(upiLink(s.upiId, 'x', 1, 'x'));
   const today = localDay(new Date());
+  const [keepAudio, setKeepAudio] = useState(callAudioOn);
 
   const backup = async () => {
     const r = await saveBackup(await snapshot(s), `naap-backup-${today}.json`);
     if (r !== 'cancelled') { set({ lastBackupAt: Date.now() }); setMsg({ ok: true, text: t('बैकअप बन गया। इसे फ़ोन के बाहर भी रखें (WhatsApp पर खुद को, या Drive में)।', 'Backup made. Keep a copy off this phone too (WhatsApp it to yourself, or Drive).') }); }
   };
   const replaceAll = async (b: Backup) => {
-    await db.transaction('rw', [db.photos, db.customers, db.orders, db.designs, db.clips], async () => {
-      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear(), db.photos.clear(), db.clips.clear()]);
+    await db.transaction('rw', [db.photos, db.customers, db.orders, db.designs, db.clips, db.calls], async () => {
+      await Promise.all([db.customers.clear(), db.orders.clear(), db.designs.clear(), db.photos.clear(), db.clips.clear(), db.calls.clear()]);
       if (b.photos?.length) await db.photos.bulkAdd(b.photos);
       await db.customers.bulkAdd(b.customers); await db.orders.bulkAdd(b.orders); await db.designs.bulkAdd(b.designs);
     });
@@ -112,6 +114,7 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
         <label className="field">{t('UPI ID (पैसे लेने के लिए)', 'UPI ID (to get paid)')}
           <input value={s.upiId ?? ''} inputMode="email" autoCapitalize="none" spellCheck={false} placeholder="name@okbank" maxLength={120} onChange={(e) => set({ upiId: e.target.value.trim() || undefined })} aria-invalid={!upiOk} />
           <small>{upiOk ? t('ग्राहक के संदेश और बिल में दिखेगा। यह छिपाने वाली चीज़ नहीं है।', 'Shown on customer messages and bills. It is not a secret.') : t('यह UPI ID जैसा नहीं दिखता (जैसे name@okbank)।', 'That does not look like a UPI ID (like name@okbank).')}</small></label>
+        {onRates && <button type="button" className="btn btn-secondary" onClick={onRates}><I n="rupee" s={20} />{t('रेट कार्ड: सिलाई के दाम बदलें', 'Rate card: change stitching prices')}</button>}
         <fieldset className="field"><legend>{t('दुकान का रंग (बिल और ग्राहक की स्क्रीन पर)', 'Shop colour (on bills and the customer screen)')}</legend>
           <div className="swatches">{BRANDS.map((c) => <button key={c} type="button" aria-pressed={(s.brand ?? BRANDS[0]) === c} aria-label={c} style={{ background: c }} onClick={() => set({ brand: c })}>{(s.brand ?? BRANDS[0]) === c && <I n="check" s={20} />}</button>)}</div></fieldset>
       </section>
@@ -125,7 +128,7 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
         <MyWordsCard lang={lang} />
         <section className="card card-pad stack">
           <h2 className="t-section">{t('बैकअप', 'Backup')}</h2>
-          <p className="t-meta">{t('फिटिंग की आवाज़ केवल इसी डिवाइस पर रहती है। बैकअप वापस लाने पर मौजूदा रिकॉर्डिंग हट जाती हैं।','Fitting audio stays on this device. Restoring a backup removes existing audio notes.')}</p>
+          <p className="t-meta">{t('बातचीत और फिटिंग की आवाज़ केवल इसी डिवाइस पर रहती है, बैकअप में नहीं जाती। बैकअप वापस लाने पर मौजूदा रिकॉर्डिंग हट जाती हैं।','Call and fitting audio stay on this device and are not in backups. Restoring a backup removes existing recordings.')}</p>
       <p className={'t-meta' + (days === undefined || days >= 7 ? ' due-t' : '')}>{days === undefined ? t('अभी तक कोई बैकअप नहीं बना। फ़ोन खोया तो बही भी जाएगी।', 'No backup yet. If the phone is lost, the book goes with it.') : t(`आखिरी बैकअप ${relTime(s.lastBackupAt!, 'hi')}`, `Last backup ${relTime(s.lastBackupAt!, 'en')}`)}</p>
           <button className="btn btn-primary" onClick={() => void backup()}><I n="box" s={20} />{t('बैकअप बनाओ (WhatsApp / Drive)', 'Make a backup (WhatsApp / Drive)')}</button>
           <button className="btn btn-secondary" onClick={() => input.current?.click()}><I n="history" s={20} />{t('बैकअप से वापस लाओ', 'Restore from a backup')}</button>
@@ -135,12 +138,15 @@ export function SettingsPage({ s, set }: { s: Settings; set: (p: Partial<Setting
         </section>
         <section className="card card-pad stack">
           <h2 className="t-section"><I n="lock" s={20} /> {t('आपका डेटा कहाँ जाता है', 'Where your data goes')}</h2>
+          <label className="check"><input type="checkbox" checked={keepAudio} onChange={e => { setCallAudioOn(e.target.checked); setKeepAudio(e.target.checked); }} />
+            {t('बातचीत की आवाज़ ऑर्डर के साथ रखें। सिर्फ़ इसी फ़ोन पर, डिलीवरी के 30 दिन बाद अपने-आप हटेगी।', 'Keep the call audio with the order. On this phone only, deleted by itself 30 days after delivery.')}</label>
           <ul className="privacy">
             <li>{t('ग्राहक, ऑर्डर, नाप और पैसे सिर्फ़ इसी फ़ोन में रहते हैं। Naap के सर्वर पर कुछ नहीं रखा जाता, और दूसरे फ़ोन पर अपने-आप नहीं जाता।', 'Customers, orders, measurements and money stay only on this phone. Nothing is kept on Naap’s servers, and nothing syncs to another phone by itself.')}</li>
-            <li>{t('ऑनलाइन पहचान Groq या Cloudflare पर हो सकती है। ब्राउज़र अपनी आवाज़ सेवा इस्तेमाल कर सकता है। टाइप करने पर आवाज़ नहीं भेजी जाती।', 'Cloud recognition may use Groq or Cloudflare. Browser recognition can use your browser’s speech service. Typed entry sends no microphone audio.')}</li>
+            <li>{t('ऑनलाइन पहचान पहले Sarvam (भारत) पर होती है, वह व्यस्त हो तो Groq या Cloudflare पर। वे आवाज़ सिर्फ़ शब्द बनाने के लिए लेते हैं। ब्राउज़र अपनी आवाज़ सेवा इस्तेमाल कर सकता है। टाइप करने पर आवाज़ नहीं भेजी जाती।', 'Cloud recognition uses Sarvam (India) first, then Groq or Cloudflare when it is busy. They take the audio only to turn it into words. Browser recognition can use your browser’s speech service. Typed entry sends no microphone audio.')}</li>
             <li>{t('क्लाउड वॉइस में अस्पष्ट नाप के शब्द Groq से भी जाँचे जा सकते हैं। सुझाया नाप आपकी पुष्टि के बाद लिखा जाता है।','With cloud voice, an unclear measurement phrase can also go to Groq for a second reading. You confirm the suggestion before it enters the order.')}</li>
             <li>{t('"Naap से पूछें" ज़्यादातर सवाल फ़ोन पर ही समझता है। न समझे तो सिर्फ़ सवाल के शब्द Groq को जाते हैं; आपकी बही नहीं।', '"Ask Naap" understands most questions on the phone. If it cannot, only the words of the question go to Groq, never your book.')}</li>
             <li>{t('Naap जो बोलकर सुनाता है, वह Microsoft की आवाज़ सेवा से बनता है।', 'What Naap says aloud is made by Microsoft’s voice service.')}</li>
+            <li>{t('बातचीत के शब्द, उसकी ज़रूरी बातें और आवाज़ ऑर्डर के साथ रहते हैं, ताकि "हमने ऐसा नहीं कहा था" का फ़ैसला हो सके। डिलीवरी के 30 दिन बाद ये अपने-आप हट जाते हैं; ऑर्डर के पेज से कभी भी हटा सकते हैं।', 'The call’s words, its important points and its audio stay with the order, to settle "we never said that". They are deleted by themselves 30 days after delivery; you can delete them any time from the order page.')}</li>
             <li>{t('आवाज़ के बिना भी सब कुछ टाइप करके हो सकता है।', 'Everything also works by typing, without voice.')}</li>
           </ul>
         </section>
