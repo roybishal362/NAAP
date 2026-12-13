@@ -1,3 +1,4 @@
+import { garmentPrices, priceItems } from '../lib/itemPrices.ts';
 // One turn of Naap's call (levels 4–5 glue): the checked proposals are written through the app's existing engine
 // (Conversation.acceptProposal / applyParse, so every value lands exactly as a tapped or dictated one would),
 // yes / no / undo / done are applied to the open question, dates are negotiated against her daily capacity, and the
@@ -71,6 +72,13 @@ export function applyTurn(t: TurnIn): TurnOut {
     const ph = phoneFrom(c.heard);
     if (ph) { c.phone = ph; c.done.push(lang === 'hi' ? 'फ़ोन नंबर' : 'phone number'); c.book = undefined; c.ignored = false; }
     else if ((c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length >= 4) { c.phoneUnclear = true; c.ignored = false; c.book = undefined; }
+  }
+
+  // The answer to "address?" is the address itself, in the tailor's words ("Lal Kothi, gali 3, Sector 5").
+  if (s.lastAsk === 'address' && !d.address && c.control === 'none' && !c.writes.length && c.price === undefined && c.advance === undefined && !c.dates.length && !c.phone) {
+    const a = c.heard.trim().replace(/^(?:पता|pata|address)\s*(?:है|hai|is)?\s*[:,]?\s*/iu, '').replace(/[।.]+$/u, '');
+    if (/^(?:pata\s+nahi|पता\s+नहीं|nahi\s+hai|नहीं\s+है|baad\s+me(?:in)?|बाद\s+में|no|nahi|नहीं|skip|chhodo|छोड़ो)\b/iu.test(a) || a.length < 3) s.asked.address = 9;
+    else { d = { ...d, address: a }; c.done.push(lang === 'hi' ? 'पता' : 'address'); c.ignored = false; c.book = undefined; }
   }
 
   // ---- the open question: yes / no / undo / done / more / skip ----
@@ -161,6 +169,8 @@ export function applyTurn(t: TurnIn): TurnOut {
   // "blazer aur pant": both are open; the first one said is worked on first.
   if (c.garments.length > 1) { const i = d.items.findIndex(x => x.garment === c.garments[0]); if (i >= 0 && i !== d.active) d = { ...d, active: i }; }
   if (c.price !== undefined) d = draftLevel(d, { price: c.price });
+  { const ip = garmentPrices(c.heard); const p = ip.length ? priceItems(d, ip) : d;
+    if (p !== d) { d = p; facts.done.push(H(lang, `कुल सिलाई ₹${d.price}`, `stitching total ₹${d.price}`)); } }
   if (c.advance !== undefined) d = draftLevel(d, { advance: c.advance });
   if (c.rush) d = { ...d, rush: true };
   s.extras = { ...s.extras, ...(c.laceAmount !== undefined ? { laceAmount: c.laceAmount } : {}), ...(c.latkanCount !== undefined ? { latkanCount: c.latkanCount } : {}), ...(c.cupsFrom ? { cupsFrom: c.cupsFrom } : {}) };

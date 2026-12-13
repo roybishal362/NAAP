@@ -1,3 +1,4 @@
+import { priceItems } from './itemPrices.ts';
 import { minimumPieces } from './piecePhotos.ts';
 import { applyBatches } from './batchPlan.ts';
 import { hasItemDetails } from './catalogue.ts';
@@ -105,6 +106,7 @@ export function applyParse(d: Draft, r: ParseResult): ApplyOutcome {
   for (const k of r.removals) {
     if (k in next.items[next.active].measurements) { delete next.items[next.active].measurements[k]; changed.push(`${next.active}.${k}`); }
   }
+  if (r.itemPrices?.length) { const p = priceItems(next, r.itemPrices); if (p !== next) { changed.push('price'); return { draft: p, changed }; } }
   return { draft: next, changed };
 }
 

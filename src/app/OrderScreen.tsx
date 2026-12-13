@@ -37,7 +37,7 @@ import { explainTerm } from '../agents/glossary.ts';
 // The reply-wording model is off: Naap's line comes from code at once (speed: 2.5 s max was the bar, 13 Dec).
 const REPLY_MODEL = typeof localStorage !== 'undefined' && localStorage.getItem('naap.replyModel') === 'on';
 import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
-import { fillName, newCall } from '../agents/plan.ts';
+import { COMMON_ASKS, fillName, newCall } from '../agents/plan.ts';
 import { readRates } from '../agents/rateCard.ts';
 import { plainName } from '../agents/names.ts';
 import type { BookOut } from '../agents/types.ts';
@@ -994,6 +994,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     live.current = true;
     if (!demo) void warmFittingVoice();
     prepareSpeech([t('saved', voiceLang), t('whatToChange', voiceLang), NAME_QUESTION[voiceLang], voiceLang === 'hi' ? 'कौन सा नाप बदलूँ?' : 'Which one should I change?'], voiceLang);
+    if (!demo) prepareSpeech(COMMON_ASKS(voiceLang), voiceLang);
     primeClips(recordedLines(voiceLang).map((line, i) => [line, clipUrl(voiceLang, i)]), voiceLang);
     return () => { live.current = false; verifier.current?.abort(); session.current?.stop(); session.current = null; callRec.current.discard(); stopSpeaking(); releaseSpeechClips(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1252,6 +1253,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
           <ol>{heard.map((line,i)=><li key={i}>{line}</li>)}</ol></details>}
         {fitPrompt && <p role="status" className="call-naap"><b>Naap</b><span>{fitPrompt}</span></p>}
         <AgentTrace trace={trace} lang={lang} />
+        <button type="button" className="text-button catalogue-link" onClick={() => void openPanel('catalogue')}><Icon name="hanger" size={17}/>{lang==='hi'?'कैटलॉग से डिज़ाइन चुनें':'Pick a design from the catalogue'}</button>
         {unspoken && <div role="status"><small>{lang==='hi'?'आवाज़ उपलब्ध नहीं है':'Voice unavailable'}</small><p>{screenSpeech(unspoken,lang)}</p>
           <button className="text-button" type="button" onClick={()=>void say(unspoken)}>{lang==='hi'?'फिर सुनें':'Retry voice'}</button></div>}
       </section>}

@@ -7,6 +7,7 @@ import { briefText, collectableToday, dueText, isLate, lateDays, nextStatus, ord
 import { localDay } from '../lib/schedule.ts';
 import { speak, stopSpeaking } from '../lib/speech.ts';
 import { I } from './Icon.tsx';
+import { TodayTodo } from './TodayTodo.tsx';
 import { Logo } from './logo.tsx';
 import { Money, OrderRow, StatusLine, statusWord, tr, Who, ItemsCell } from './kit.tsx';
 import { OrderDetail, useStatusChange } from './OrderDetail.tsx';
@@ -85,6 +86,7 @@ export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilt
     const queueTitle = dayTitle ? t('डिलीवरी · ','Deliveries · ')+dayTitle : t('काम की सूची','Work list');
     return <div className="main wide">
       <div className="pagehead desk-heading"><div className="titles"><p>{shop.shopName}</p><h1>{t('आज का काम', 'Today’s work')}</h1></div><time dateTime={localDay(now)}>{longDate(now,lang)}</time></div>
+      <TodayTodo orders={orders} lang={lang} onOpen={onOpen} />
       {kpis}
       <div className="desk-tools">
         <details className="desk-brief"><summary><I n="sun" s={18}/>{t('सुबह की बात','Morning brief')}</summary>
@@ -116,11 +118,12 @@ export function Today({ orders, lang, shop, wide, counter, onOpen, onAsk, onFilt
   }
 
   // ---- Tablet: the counter ----
-  if (counter) return <Counter day={day} lang={lang} shop={shop} head={<>{head}<details className="day-summary"><summary>{t('दुकान का सारांश','Shop summary')}</summary>{kpis}{askBar}</details></>} onOpen={onOpen} />;
+  if (counter) return <Counter day={day} lang={lang} shop={shop} head={<>{head}<TodayTodo orders={orders} lang={lang} onOpen={onOpen} /><details className="day-summary"><summary>{t('दुकान का सारांश','Shop summary')}</summary>{kpis}{askBar}</details></>} onOpen={onOpen} />;
 
   // ---- Phone ----
   return <div className="main">
     {head}
+    <TodayTodo orders={orders} lang={lang} onOpen={onOpen} />
     {day.late.length > 0 && <List title={t('लेट', 'Late')} icon="alert" tone="late" list={day.late} lang={lang} onOpen={onOpen} />}
     <List title={t('आज देना है', 'Due today')} icon="calendar" list={day.dueToday} lang={lang} onOpen={onOpen} empty={t('आज कोई डिलीवरी नहीं।', 'Nothing due today.')} />
     {day.ready.filter((o) => !day.dueToday.includes(o)).length > 0 && <List title={t('तैयार, लेने आएँगे', 'Ready for pickup')} icon="ready" tone="ok" list={day.ready.filter((o) => !day.dueToday.includes(o))} lang={lang} onOpen={onOpen} />}

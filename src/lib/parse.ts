@@ -1,3 +1,4 @@
+import { garmentPrices } from './itemPrices.ts';
 import { materialAt } from './materialSpeech.ts';
 import { needsOrderTotal, type Material } from './billing.ts';
 import { spokenChoices, type Requirements } from './requirements.ts';
@@ -16,7 +17,7 @@ export interface Item {
   piecePhotos?: import('./piecePhotos.ts').PiecePhoto[];
   groupId?: string;
   sketch?: number[][][];
-  decisions?: import('./decisions.ts').GarmentDecision[]; referencePhotoId?: string; referenceDetail?: string; garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
+  price?: number; decisions?: import('./decisions.ts').GarmentDecision[]; referencePhotoId?: string; referenceDetail?: string; garment?: string; design?: string; catalogueTitle?: string; requirements?: Requirements; measurements: Measurements }
 export type Intent = 'order' | 'confirm' | 'deny' | 'finish' | 'lookup' | 'remove' | 'empty';
 
 export interface ParseResult {
@@ -30,6 +31,7 @@ export interface ParseResult {
   phone?: string;
   items: Item[];
   price?: number;
+  itemPrices?: { garment: string; price: number }[];
   advance?: number;
   shipping?: number;
   materials?: Material[];
@@ -472,6 +474,7 @@ export function parse(text: string, today: Date = new Date()): ParseResult {
     res.warnings.push('order-total-needed');
   }
 
+  { const ip = garmentPrices(text); if (ip.length) res.itemPrices = ip; }
   const hasData = res.items.some((it) => it.garment || it.quantity || it.requirements || Object.keys(it.measurements).length) || res.materials?.length || res.shipping !== undefined || res.name || res.phone || res.price !== undefined || res.advance !== undefined || res.delivery || res.notes;
   if (spans.some((s, i) => s.kind === 'number' && !s.weak && !used.has(i))) res.warnings.push('unassigned-number');
   if (!hasData && !sawField) res.intent = meaningful.some((s) => s.kind === 'deny') ? 'deny' : 'empty';

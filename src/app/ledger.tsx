@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../lib/db.ts';
 import { billTotals, materialAmount, money, type Charges, type Contact } from '../lib/billing.ts';
 import type { Item } from '../lib/parse.ts';
-import type { Lang } from '../lib/format.ts';
+import { garmentLabel, type Lang } from '../lib/format.ts';
 import { t, type StrKey } from './i18n.ts';
 import { Sheet } from './ui.tsx';
 import type { WorkSheetProps } from './WorkSheet.tsx';
@@ -47,12 +47,14 @@ export function ContactSheet({ lang, initial, customerId, forOrder, onSave, onCl
 
 export interface WorkDetails extends Omit<Charges, 'payments'> { items: Item[] }
 
-export function BillBreakdown({ value, lang, legacy = false, quote = false }: { value: Charges; lang: Lang; legacy?: boolean; quote?: boolean }) {
+export function BillBreakdown({ value, lang, legacy = false, quote = false }: { value: Charges & { items?: { garment?: string; price?: number }[] }; lang: Lang; legacy?: boolean; quote?: boolean }) {
   const { total, balance } = billTotals(value);
   const rows: [StrKey, number | undefined][] = [
     [legacy ? 'price' : 'stitchingFee', value.price], ['shipping', value.shipping], [quote ? 'designPrice' : 'total', total], ['advance', value.advance], ['balance', balance],
   ];
+  const priced = (value.items ?? []).filter(x => x.price !== undefined);
   return <div className="bill-breakdown">
+    {priced.length > 1 && <section>{priced.map((x, i) => <div className="bill-material" key={i}><div><strong>{garmentLabel(x.garment, lang)}</strong></div><b>{money(x.price!)}</b></div>)}</section>}
     {!!value.materials?.length && <section><h3>{t('materials', lang)}</h3>{value.materials.map((line,i) =>
       <div className="bill-material" key={i}><div><strong>{line.name}</strong><small>{line.quantity} {line.unit} × {money(line.rate)}</small></div><b>{money(materialAmount(line))}</b></div>)}</section>}
     <dl>{rows.filter(([key,amount]) => amount !== undefined && (!quote || (key !== 'balance' && key !== 'advance'))).map(([label,amount]) =>

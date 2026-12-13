@@ -20,7 +20,7 @@ export function LiveSlip({ draft, lang, landed }: { draft: Draft; lang: Lang; la
       const idx = draft.items.indexOf(it);
       const keys = [...new Set([...garmentFields(it.garment), ...(Object.keys(it.measurements) as FieldKey[])])];
       return <div className="ls-item" key={idx} data-active={idx === draft.active || undefined}>
-        <h3><GarmentThumb garment={it.garment} size={26} />{garmentLabel(it.garment, lang)}{(it.quantity ?? 1) > 1 && ` × ${it.quantity}`}<small>{hi ? 'इंच' : 'inches'}</small></h3>
+        <h3><GarmentThumb garment={it.garment} size={26} />{garmentLabel(it.garment, lang)}{(it.quantity ?? 1) > 1 && ` × ${it.quantity}`}{it.price !== undefined && ` · ₹${it.price}`}<small>{hi ? 'इंच' : 'inches'}</small></h3>
         <dl>{keys.map((k) => {
           const v = it.measurements[k];
           return <div key={k} data-empty={v === undefined || undefined} data-new={landed === idx + '.' + k || undefined}>

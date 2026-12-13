@@ -1,3 +1,4 @@
+import { UpiQr } from './UpiQr.tsx';
 import { lazy, Suspense } from 'react';
 import { GarmentNotes, DecisionRow } from '../app/GarmentNotes.tsx';
 import { OrderReference } from '../app/GarmentReference.tsx';
@@ -134,6 +135,7 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
   // The customer's own copy (the old "saved" receipt): measurements, bill, every payment and the balance.
   const slipShop = o.studio ?? shop;
   const slip = receiptText({ ...o, customerName: nm(o.customerName, lang), homeName: undefined, studio: { ...slipShop, shopName: nm(slipShop.shopName, lang), tailorName: nm(slipShop.tailorName, lang) } }, nm(shop.shopName, lang) || 'Naap', orderNo(o));
+  const qrCard = o.status !== 'delivered' && bal > 0 && <UpiQr upiId={shop.upiId} shopName={shop.shopName} amount={bal} note={'Naap ' + orderNo(o)} lang={lang} />;
   const readyCard = (o.status === 'ready' || o.status === 'trial') && <section className="card card-pad stack">
     <b className="hstack"><I n="wa" s={20} />{o.status === 'ready' ? t('ग्राहक को बताएँ कि तैयार है', 'Tell the customer it is ready') : t('ट्रायल के लिए बुलाएँ', 'Call for the trial')}</b>
     <div className="wa-msg">{message}</div>
@@ -244,10 +246,10 @@ export function OrderDetail({ id, lang, shop, mode, onClose, onOpenFull, onCusto
 
   if (mode === 'counter') return <div className="card-pad stack">{head}{stepper}{ledger}
     <div className="stack">{next === 'delivered' && <button className="btn btn-primary btn-lg btn-block" onClick={markDelivered}><I n="delivered" s={20} />{t('दे दिया', 'Delivered')}{bal > 0 && <span className="num">· {money(bal)} {t('मिले', 'received')}</span>}</button>}
-      {readyCard}</div>{sheets}</div>;
+      {readyCard}{qrCard}</div>{sheets}</div>;
 
   return <div className={mode === 'drawer' ? 'card-pad stack' : 'main stack'} style={{ gap: 16 }}>
-    {head}{stepper}{items}{actions}{readyCard}{cutter}{ledger}
+    {head}{stepper}{items}{actions}{readyCard}{qrCard}{cutter}{ledger}
     <CallRecord o={o} lang={lang} />
     <details><summary className="order-summary">{t('ऑर्डर का इतिहास','Order history')}</summary>{timeline}</details>
     <details><summary className="order-summary">{t('ऑर्डर के अन्य विकल्प','More order actions')}</summary>{more}</details>{sheets}

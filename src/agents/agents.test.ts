@@ -578,3 +578,13 @@ test('reply safety: nothing from the question is acknowledged, the language matc
   assert.equal(localLine({ done: ['{name}', 'new customer', 'blouse'], ask: 'Phone number?' }, 'en'), '{name} is a new customer, wrote blouse. Phone number?');
   assert.equal(localLine({ done: ['length 14', 'chest 36', 'waist 32', 'hip 38', 'shoulder 14'] }, 'en'), 'Wrote 5 things, including waist 32, hip 38 and shoulder 14.');
 });
+
+test('address answer is written; "pata nahi" stops asking', () => {
+  const conv = new Conversation('hi'), s = newCall(); s.lastAsk = 'address';
+  const c = check(run({ parts: [{ agent: 'book', text: 'Lal Kothi, gali 3' }] }, {}), 'Lal Kothi, gali 3', blouse(), TODAY, 'hi');
+  assert.equal(applyTurn({ checked: c, draft: blouse(), state: s, conv, lang: 'hi', card: DEFAULT_RATES }).draft.address, 'Lal Kothi, gali 3');
+  const s2 = newCall(); s2.lastAsk = 'address';
+  const n = check(run({ control: 'none' }, {}), 'pata nahi', blouse(), TODAY, 'hi');
+  applyTurn({ checked: n, draft: blouse(), state: s2, conv, lang: 'hi', card: DEFAULT_RATES });
+  assert.equal(s2.asked.address, 9);
+});

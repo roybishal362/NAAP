@@ -109,6 +109,11 @@ export interface Ask {
  * The next question for the tailor, or undefined when nothing is missing and the summary was given.
  * `linked`: the customer is a known record (no phone question). `due(day)`: orders already due that day.
  */
+/** Naap's fixed questions: their voice is fetched when the fitting opens, so asking them costs no wait. */
+export const COMMON_ASKS = (lang: Lang) => lang === 'hi'
+  ? ['किसका ऑर्डर है?', 'क्या बनवाना है?', 'कपड़ा ग्राहक का है या दुकान से?', 'सिलाई कितनी लेंगी?', 'एडवांस कितना मिला?', 'कब तक चाहिए?', 'और कुछ बनवाना है?', 'तो क्या बनाना है?', 'छाती कितनी?', 'कमर कितनी?', 'लंबाई कितनी?', 'कंधा कितना?']
+  : ['Whose order is this?', 'What are we making?', 'Is the cloth hers, or from the shop?', 'What is the stitching price?', 'How much advance was paid?', 'When is it needed?', 'Anything else to make?'];
+
 export function nextAsk(d: Draft, s: CallState, lang: Lang, o: { linked: boolean; card: RateCard }): Ask | undefined {
   const can = (key: string) => (s.asked[key] ?? 0) < limit(key);
   const it = d.items[d.active];
@@ -157,6 +162,7 @@ export function nextAsk(d: Draft, s: CallState, lang: Lang, o: { linked: boolean
   }
   if (d.advance === undefined && can('advance')) return { key: 'advance', text: H(lang, 'एडवांस कितना मिला?', 'How much advance was paid?') };
   if (!d.delivery && can('date')) return { key: 'date', text: H(lang, 'कब तक चाहिए?', 'When is it needed?') };
+  if (!d.address && !o.linked && d.customerName && can('address')) return { key: 'address', text: H(lang, '{name} का पता बता दीजिए? नहीं है तो "छोड़ो" बोलिए।', '{name}\'s address? Say "skip" if not needed.') };
   if (can('close')) {
     const text = summaryLine(d, lang) + ' ' + H(lang, 'और कुछ बनवाना है?', 'Anything else to make?');
     return { key: 'close', text, pending: { kind: 'more', ask: text } };

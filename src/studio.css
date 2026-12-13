@@ -357,3 +357,5 @@ html[lang="hi"] :is(.welcome-body h1,.page-heading h1,.panel-title h2,.saved-wra
   .catalogue-detail .design-image img { max-height: calc(100dvh - 260px); }
 }
 .quote-choice { display: flex; align-items:center; gap:8px; min-height:44px; }
+/* The reference photo is seen while measuring on a phone or tablet too: never wider than the screen, never taller than half of it. */
+.garment-reference > img { display: block; width: 100%; height: auto; max-height: 45dvh; object-fit: contain; border-radius: 10px; margin-bottom: 8px; background: #f4efe6; }
