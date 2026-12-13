@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://youtu.be/u4luupmpEKQ"><img alt="Watch the 3-minute demo" src="https://img.shields.io/badge/demo-3%20min%20video-1A1917?style=for-the-badge"></a>
   <a href="https://naap-eight.vercel.app/"><img alt="Open the live app" src="https://img.shields.io/badge/live%20app-open-F2C230?style=for-the-badge&labelColor=1A1917"></a>
-  <img alt="215 tests passing" src="https://img.shields.io/badge/tests-215%20passing-116B34?style=for-the-badge">
+  <img alt="301 tests passing" src="https://img.shields.io/badge/tests-301%20passing-116B34?style=for-the-badge">
   <img alt="Node 22" src="https://img.shields.io/badge/node-22.x-339933?style=for-the-badge">
   <img alt="Runs with Docker, no keys needed" src="https://img.shields.io/badge/docker-no%20keys%20needed-2496ED?style=for-the-badge">
 </p>
@@ -76,7 +76,7 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 
 **Your shop's data stays on your phone**
 - Customers, orders and measurements are stored in the browser's IndexedDB, on the device. No accounts, no analytics, no trackers.
-- While measuring, speech is sent to a recognition service (Groq, or the browser's own), and Naap's spoken replies are made by a cloud voice. Settings explains this to the tailor in plain Hindi. See [Privacy and security](#privacy-and-security).
+- While measuring, speech is sent to a recognition service (Sarvam first, then Groq or Cloudflare, or the browser's own), and Naap's spoken replies are made by a cloud voice. Settings explains this to the tailor in plain Hindi. See [Privacy and security](#privacy-and-security).
 
 **A natural voice, free**
 - Naap speaks in a neural voice with no key and no account. It falls back to the browser's voice automatically, and every sentence is cached, so repeated lines play instantly.
