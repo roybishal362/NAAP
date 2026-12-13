@@ -156,7 +156,7 @@ export function nextAsk(d: Draft, s: CallState, lang: Lang, o: { linked: boolean
     if (q) {
       const breakdown = q.lines.length > 1 ? ` (${q.lines.map(l => `${l.label} ${money(l.amount)}`).join(', ')})` : '';
       const text = H(lang, `रेट कार्ड से ${money(q.total)} बनता है${breakdown}। यही लिख दूँ?`, `The rate card says ${money(q.total)}${breakdown}. Shall I write that?`);
-      return { key: 'price', text, pending: { kind: 'price', ask: text, result: { intent: 'order', items: [], removals: [], warnings: [], price: q.total } } };
+      return { key: 'price', text, pending: { kind: 'price', ask: text, result: { intent: 'order', items: [], removals: [], warnings: [], price: q.total, ...(quotes.length > 1 ? { itemPrices: quotes.map(x => ({ garment: x.g, price: x.q!.total })) } : {}) } } };
     }
     return { key: 'price', text: H(lang, 'सिलाई कितनी लेंगी?', 'What is the stitching price?') };
   }

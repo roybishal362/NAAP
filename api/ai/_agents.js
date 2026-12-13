@@ -21,6 +21,7 @@ export const ROLE_MODELS = {
   reply: [O20, QWEN, O120],          // 13 Dec: 20b first. Its prompt is cached by Groq (qwen's is not), so a reply counts ~1/3 of the tokens against the
                                      // 200k/day limit; it wrote 22 of 24 replies in a call test when qwen hit its daily limit (short, correct). qwen is kept for design and billing, where it scores best.   // eval/agents/reply.mjs, 13 Dec: qwen most natural (0.57 s); a qwen 400 falls to 20b at once
   summary: [O120, QWEN, O20],
+  explain: [O20, O120, QWEN],
 };
 
 // ---------- schemas (validated JSON from every agent) ----------
@@ -82,6 +83,7 @@ const Reply = z.object({
   question: z.string().describe('facts.ask said naturally, same meaning and same options; empty if facts.ask is empty'),
 });
 const Summary = z.object({ points: z.array(z.string()) });
+const Explain = z.object({ answer: z.string() });
 
 // ---------- prompts ----------
 const ORCHESTRATOR = `You are the ORCHESTRATOR of Naap, a voice assistant in an Indian tailoring shop, used while a tailor serves a customer.
@@ -331,6 +333,13 @@ export async function writeReply(facts, lang, lastSaid, keys) {
 }
 
 /** The conversation record's summary, written when the order is saved. */
+/** "Collar kya hota hai?": a tailor asks what a tailoring word means. Text of the question only; one or two simple sentences. */
+export async function writeExplain(term, lang, keys) {
+  const system = `You explain a tailoring word to an Indian tailor or customer in ${lang === 'en' ? 'simple English' : 'simple, spoken Hindi (Devanagari)'}. The word may be misspelt by speech recognition (for example "plit" = pleat, "cuf" = cuff). Answer in ONE or TWO short sentences, plain words, no lists, no markdown. If it is not a tailoring or clothing word, say you are not sure. Reply as JSON {"answer": "..."}.`;
+  const r = await callAgent({ keys, models: ROLE_MODELS.explain, schema: Explain, schemaName: 'explain', system, user: JSON.stringify({ question: term }), timeout: 6000 });
+  return { answer: String(r.out.answer ?? '').slice(0, 300), by: r.by };
+}
+
 export async function writeSummary(lines, lang, keys) {
   const r = await callAgent({ keys, models: ROLE_MODELS.summary, schema: Summary, schemaName: 'summary', system: summaryPrompt(lang), user: JSON.stringify({ transcript: lines }), timeout: 6000, deadline: Date.now() + 9000 });
   return { points: (r.out.points ?? []).map(String).filter(Boolean).slice(0, 8), by: r.by };

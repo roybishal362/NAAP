@@ -6,7 +6,7 @@
 // Everything it returns is a PROPOSAL: the phone validates every value again (src/agents/checker.ts).
 import { allowedOrigin, overBudget, rateLimited } from '../voice/_guard.js';
 import { keysFrom } from './_llm.js';
-import { runAgents, writeReply, writeSummary } from './_agents.js';
+import { runAgents, writeReply, writeSummary, writeExplain } from './_agents.js';
 import { GARMENT_KEYS } from '../../src/agents/spec.js';
 
 const PER_MINUTE = 90;          // one sentence = 'run' + 'reply'; a fast tailor says ~15 sentences a minute
@@ -70,6 +70,11 @@ export async function answerAgents(req, res, keys = keysFrom()) {
       if (!facts) return res.status(400).json({ error: 'Bad request' });
       const r = await writeReply(facts, body.lang === 'en' ? 'en' : 'hi', clean(body.lastSaid, 300) || null, keys);
       return res.status(200).json(r);
+    }
+    if (body?.task === 'explain') {
+      const q = clean(body.q, 120);
+      if (!q) return res.status(400).json({ error: 'Bad request' });
+      return res.status(200).json(await writeExplain(q, body.lang === 'en' ? 'en' : 'hi', keys));
     }
     if (body?.task === 'summary') {
       const lines = Array.isArray(body.lines) ? body.lines.slice(-200).map(l => ({ t: clean(l?.t, 8), who: l?.who === 'naap' ? 'naap' : 'shop', text: clean(l?.text, 300) })).filter(l => l.text) : [];

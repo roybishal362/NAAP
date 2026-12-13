@@ -30,10 +30,12 @@ import { Conversation, NAME_QUESTION, type Heard } from '../lib/conversation.ts'
 import { prepareSpeech, primeClips, releaseSpeechClips, speak, stopSpeaking, type ListenState, type Rehear } from '../lib/speech.ts';
 import { askDesk, BOOK_INTENTS, clipUrl, deskGreeting, deskReply, isThis, linkedLine, recordedLines, rulesDesk, yesNo, type DeskMemory } from '../lib/desk.ts';
 import { changeOrder, db, saveCallAudio, saveDraft, type Customer, type FittingClip, type Order } from '../lib/db.ts';
-import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
+import { askAgents, askExplain, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
 import { check } from '../agents/checker.ts';
+import { UpiQr } from '../ui/UpiQr.tsx';
 import { fastAnswer, fastMeasures } from '../agents/fast.ts';
-import { explainTerm } from '../agents/glossary.ts';
+import { moneyTalk } from '../agents/money.ts';
+import { explainTerm, unknownTermQuestion } from '../agents/glossary.ts';
 // The reply-wording model is off: Naap's line comes from code at once (speed: 2.5 s max was the bar, 13 Dec).
 const REPLY_MODEL = typeof localStorage !== 'undefined' && localStorage.getItem('naap.replyModel') === 'on';
 import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
@@ -673,6 +675,30 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
       s.transcript.push({ t: hhmm(), who: 'naap', text: meaning });
       setFitPrompt(screenSpeech(line, lang)); void say(line);
       return;
+    }
+    // "Total kitna hua?" is answered; "advance kitna doge?" is said to the customer, so Naap waits and the next number is the advance.
+    const mt = moneyTalk(text, before, language);
+    if (mt) {
+      deskHold.current = 0;
+      if (mt.expect) s.lastAsk = mt.expect;
+      const line = mt.expect ? mt.line : [mt.line, lastNaapLine.current].filter(Boolean).join(' ');
+      lastNaapLine.current = mt.expect ? mt.line : lastNaapLine.current;
+      s.transcript.push({ t: hhmm(), who: 'naap', text: mt.line });
+      setFitPrompt(screenSpeech(line, lang)); void say(line);
+      return;
+    }
+    // A word she doesn't have in the glossary ("collar kya hota hai?"): the cloud explains it in a line.
+    const unknownTerm = unknownTermQuestion(text);
+    if (unknownTerm && !explainTerm(text, language)) {
+      const answer = await askExplain(unknownTerm, language);
+      if (!live.current || phaseRef.current !== 'listening') { deskHold.current = 0; return; }
+      if (answer) {
+        deskHold.current = 0;
+        const line = [answer, lastNaapLine.current].filter(Boolean).join(' ');
+        s.transcript.push({ t: hhmm(), who: 'naap', text: answer });
+        setFitPrompt(screenSpeech(line, lang)); void say(line);
+        return;
+      }
     }
     // A measurements-only sentence is read on the phone (no round trip); everything else goes to the agents.
     const fast = fastMeasures(text) ?? fastAnswer(text, s.lastAsk, s.pending?.kind);
@@ -1427,6 +1453,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
           ))}
           {(!!draft.materials?.length || draft.shipping !== undefined) && <div className="col-span-2"><BillBreakdown value={draft} lang={lang} /></div>}
           {!draft.materials?.length && draft.shipping === undefined && balance !== undefined && <div className="col-span-2 text-right text-[15px] font-semibold text-ink-2">{t('balance', lang)} <span className="num text-lg font-extrabold text-ink">₹{balance}</span></div>}
+          {draft.price !== undefined && draft.price > 0 && <div className="col-span-2"><UpiQr shopName={studio?.shopName ?? 'Naap'} lang={lang} note="Naap order"
+            options={[...(draft.advance ? [{ label: lang==='hi'?'एडवांस':'Advance', amount: draft.advance }] : []), { label: lang==='hi'?'पूरा बिल':'Full bill', amount: billTotals(draft).total ?? draft.price }]} /></div>}
           {draft.notes && <div className="col-span-2 rounded-md bg-sheet p-3 text-[16px] ring-1 ring-rule"><span className="text-ink-3">{t('notes', lang)}: </span>{draft.notes}</div>}
         </div>
 

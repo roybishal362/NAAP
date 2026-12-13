@@ -40,6 +40,13 @@ export async function askReply(facts: Facts, lang: Lang, lastSaid: string, ms = 
   return { ack: r.ack.trim(), question: r.question.trim(), trace: r.trace };
 }
 
+/** "Collar kya hota hai?": the cloud explains a tailoring word the phone's glossary doesn't have (text of the question only). */
+export async function askExplain(q: string, lang: Lang): Promise<string | undefined> {
+  const r = await post<{ answer?: string }>({ task: 'explain', q, lang }, 5000);
+  const a = typeof r?.answer === 'string' ? r.answer.trim() : '';
+  return a && a.length < 300 ? a : undefined;
+}
+
 /** The order's conversation record: its important points, written once at save. */
 export async function askSummary(lines: { t: string; who: 'naap' | 'shop'; text: string }[], lang: Lang): Promise<string[] | undefined> {
   const r = await post<{ points?: string[] }>({ task: 'summary', lines, lang }, 12000);

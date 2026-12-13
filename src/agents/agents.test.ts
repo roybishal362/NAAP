@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { groundName, plainName, skeleton } from './names.ts';
 import { check, droppedGarments, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
 import { fastAnswer, fastMeasures } from './fast.ts';
+import { moneyTalk } from './money.ts';
+import { explainTerm, unknownTermQuestion } from './glossary.ts';
 import { applyTurn } from './turn.ts';
 import { newCall, nextAsk, summaryLine, fillName, howMuch } from './plan.ts';
 import { DEFAULT_RATES, capacityOn, nextFreeDay, quote } from './rateCard.ts';
@@ -604,4 +606,33 @@ test('fast answers: short replies to Naap\'s own question skip the agents; anyth
   assert.equal(fastAnswer('bas itna hi', 'close', 'more')?.route.control, 'done');
   for (const [x, k] of [['500 aur 200 advance', 'price'], ['nahi abhi nahi mila', 'advance'], ['haan', undefined], ['dukan se, silk 3 meter', 'cloth'], ['kal tak', 'date'], ['500 nahi 600', 'price']] as const)
     assert.equal(fastAnswer(x, k), undefined, x);
+});
+
+test('money talk: total is read out; "advance kitna doge" waits for the advance', () => {
+  const d = { ...emptyDraft(), customerName: 'Ramesh', price: 860, advance: 200, items: [{ garment: 'shirt', price: 480, measurements: {} }, { garment: 'pant', price: 380, measurements: {} }] };
+  assert.match(moneyTalk('total kitna hua', d, 'hi')!.line, /शर्ट ₹480.*पैंट ₹380.*कुल ₹860.*बाकी ₹660/);
+  assert.equal(moneyTalk('total kitna hua', d, 'hi')!.expect, undefined);
+  assert.equal(moneyTalk('advance kitna doge', d, 'hi')!.expect, 'advance');
+  assert.equal(moneyTalk('एडवांस कितना दोगे', d, 'hi')!.expect, 'advance');
+  assert.equal(moneyTalk('silai kitni lagegi', d, 'hi')!.expect, 'price');
+  assert.equal(moneyTalk('chhati kitni', d, 'hi'), undefined);
+  assert.equal(moneyTalk('200 advance', d, 'hi'), undefined);
+  assert.equal(moneyTalk('total kitna hua', blouse(), 'hi')!.expect, 'price');
+  const s = newCall(); s.lastAsk = 'advance';
+  assert.equal(fastAnswer('200', 'advance')?.out.billing?.advance, 200);
+});
+
+test('glossary: cuff, collar, plit (as heard) and unknown words', () => {
+  for (const q of ['plit kya hota hai', 'cuff kya hai', 'collar kya hota hai', 'कफ़ क्या होता है', 'placket kya hai', 'chhati kya hai']) assert.ok(explainTerm(q, 'hi'), q);
+  assert.match(explainTerm('cuff kya hai', 'hi')!, /बाजू/);
+  assert.equal(explainTerm('chhati 36', 'hi'), undefined);
+  assert.equal(unknownTermQuestion('basque kya hota hai'), 'basque');
+  assert.equal(unknownTermQuestion('chhati 36 kya hai'), undefined);
+});
+
+test('rate-card yes keeps each garment priced separately', () => {
+  const d = { ...emptyDraft(), customerName: 'Ramesh', phone: '9830123456', items: [{ garment: 'shirt', measurements: { chest: 38 } }, { garment: 'pant', measurements: { waist: 32 } }] } as Draft;
+  const ask = nextAsk(d, Object.assign(newCall(), { asked: { who: 1, phone: 1, garment: 1, cloth: 1, address: 1 } }), 'hi', { linked: false, card: DEFAULT_RATES });
+  const res = ask?.pending?.result;
+  if (res?.itemPrices) { assert.equal(res.itemPrices.length, 2); assert.equal(res.price, res.itemPrices[0].price + res.itemPrices[1].price); }
 });

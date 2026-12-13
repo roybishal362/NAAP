@@ -59,6 +59,8 @@ const demoEntry = scriptedDemo && ['/app', '/app/', '/app/fitting'].includes(loc
 
 export default function App() {
   const [s, set] = useSettings();
+  // The UPI QR card can take the shop's UPI ID on the spot; keep it with the shop's settings.
+  useEffect(() => { const on = (e: Event) => { const v = (e as CustomEvent<string>).detail; if (typeof v === 'string') set({ upiId: v }); }; window.addEventListener('naap:upi', on); return () => window.removeEventListener('naap:upi', on); }, [set]);
   const lang = s.lang;
   // Browsers only let a page speak after a tap, so the demo link waits for one (otherwise Naap's voice is muted).
   const [tapped, setTapped] = useState(!demoEntry);
