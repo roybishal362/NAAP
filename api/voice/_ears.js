@@ -21,11 +21,13 @@ export function earsConfigured(get) {
 
 /** One WAV phrase → { status, body, retryAfter? }. `get(name)` reads a key; `cf` is the Cloudflare env (or undefined). */
 export async function cloudTranscribe(audio, lang, get, cf) {
-  let wait;
+  let wait, skipped; // why Sarvam was not used (a status code only), returned with the text so a fallback is visible
   const sarvam = get('SARVAM_API_KEY');
+  if (sarvam && rests('sarvam')) skipped = 'resting';
   if (sarvam && !rests('sarvam')) {
     try { return { status: 200, body: await sarvamTranscribe(audio, { key: sarvam, lang }) }; }
     catch (e) {
+      skipped = String(e.status ?? (/timeout|abort/i.test(String(e?.name) + e?.message) ? 'timeout' : 'error'));
       // 402 = credits used up, 401/403 = bad key: rest longer so every phrase is not slowed by a failing call.
       if (e.status === 429) { wait = e.retryAfter; rest('sarvam', e.retryAfter); }
       else if (e.status === 402 || e.status === 401 || e.status === 403) rest('sarvam', 120);
@@ -49,14 +51,14 @@ export async function cloudTranscribe(audio, lang, get, cf) {
       });
       if (remote.ok) {
         const result = await remote.json();
-        if (typeof result.text === 'string') return { status: 200, body: whisperReading(result) };
+        if (typeof result.text === 'string') return { status: 200, body: { ...whisperReading(result), ...(skipped && { sarvam: skipped }) } };
       } else if (remote.status === 429) { wait = remote.headers.get('retry-after'); rest(id, wait); }
       else if (remote.status === 401 || remote.status === 403) rest(id, 120);
     } catch { /* timeout or network: try the next account */ }
   }
   // `cf` undefined = process.env (Vercel); the local server passes its own .env reader.
   if (cloudflareConfigured(cf) && reserveCloudflare(wavSeconds(audio), cf)) {
-    try { return { status: 200, body: { text: await cloudflareWhisper(audio, lang, cf), engine: 'cloudflare' } }; } catch { /* fall through */ }
+    try { return { status: 200, body: { text: await cloudflareWhisper(audio, lang, cf), engine: 'cloudflare', ...(skipped && { sarvam: skipped }) } }; } catch { /* fall through */ }
   }
   return { status: 429, body: { error: 'busy' }, retryAfter: wait || '5' };
 }
