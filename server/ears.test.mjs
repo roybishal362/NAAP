@@ -33,3 +33,19 @@ test('ears: Sarvam first; Groq Whisper on the next account when Sarvam fails; a 
     assert.ok(!earsConfigured(env({})));
   } finally { globalThis.fetch = real; }
 });
+
+test('ears: a Sarvam account out of credits (402) hands over to the second Sarvam account, not to Whisper', async () => {
+  const real = globalThis.fetch, used = [];
+  try {
+    globalThis.fetch = async (url, opt) => {
+      const key = opt.headers['api-subscription-key'] ?? opt.headers['API-Subscription-Key'] ?? '';
+      used.push(String(url).includes('sarvam') ? 'sarvam:' + key : 'groq');
+      if (String(url).includes('sarvam')) return key === 'first' ? new Response('{}', { status: 402 }) : new Response(JSON.stringify({ transcript: 'कमर 34', language_code: 'hi-IN' }));
+      return new Response(JSON.stringify({ text: 'x', segments: [] }));
+    };
+    const keys = env({ SARVAM_API_KEY: 'first', SARVAM_API_KEY_2: 'second', GROQ_API_KEY: 'g' });
+    const r = await cloudTranscribe(wav, 'hi', keys);
+    assert.equal(r.body.engine, 'sarvam');
+    assert.ok(used.includes('sarvam:second') && !used.includes('groq'));
+  } finally { globalThis.fetch = real; }
+});
