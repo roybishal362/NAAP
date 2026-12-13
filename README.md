@@ -51,7 +51,7 @@ A single fitting is 10 to 15 measurements, taken with both hands on the tape. Th
 - **Naap Check.** A value that jumps from the customer's last visit, falls outside normal sizes, or breaks body proportion is questioned on its own: *"Priya जी की छाती पिछली बार साढ़े 34 थी, अब 38। सही है?"*
 
 **Naap leads the fitting (the multi-agent call)**
-- **It asks the next thing.** After each sentence Naap reads back what it wrote and asks what is still missing, in the order a tailor serves a customer: who, phone, address, garment, cloth, each measurement, design, price, advance, date. A volunteer who had never measured anyone finished a full order this way.
+- **It asks the next thing.** After each sentence Naap reads back what it wrote and asks what is still missing, in the order a tailor serves a customer: who, phone, address, garment, cloth, each measurement, design, price, advance, date. In our recorded demo, a volunteer who is not a tailor followed Naap through a fitting.
 - **Phone numbers are read back digit by digit** (*"9 8 3 0 1, 2 3 4 5 6। सही है?"*). A number with the wrong count is caught: *"नंबर में 8 अंक आए, 10 चाहिए।"*
 - **Garments are never invented or kept by mistake.** *"blouse nahi banana"* removes it; *"kurta hata do, salwar banana hai"* turns the kurta into a salwar and keeps the measurements; *"hata do"* is never heard as the number 2.
 - **Tailoring words explained on the spot.** *"pleat kya hai?"*, *"mohri kya hota hai?"*: about 20 terms answered in one simple line, then Naap goes back to its question.
