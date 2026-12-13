@@ -9,6 +9,8 @@
 // named "json" (Groq 400), so gpt-oss uses strict JSON-schema decoding (constrained: always valid, 0.3–1.0 s); qwen
 // fails JSON-schema mode, so it uses tool calls; Gemini uses JSON-schema.
 import { ChatOpenAI } from '@langchain/openai';
+import { GROQ_KEY_NAMES } from './_keys.js';
+export { GROQ_KEY_NAMES };
 
 const GROQ = 'https://api.groq.com/openai/v1';
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai/';
@@ -19,7 +21,7 @@ let turn = 0;
 
 /** Keys from the environment (Vercel) or, locally, from whatever getter the dev server passes in. */
 export function keysFrom(get = name => process.env[name]?.trim()) {
-  return { groq: ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'].map(n => get(n)).filter(Boolean), gemini: get('GEMINI_API_KEY') || undefined };
+  return { groq: GROQ_KEY_NAMES.map(n => get(n)).filter(Boolean), gemini: get('GEMINI_API_KEY') || undefined };
 }
 
 const effort = name => name.startsWith('openai/gpt-oss') ? 'low' : 'none';

@@ -1,4 +1,5 @@
 // Naap's ears in the cloud, shared by the Vercel function (api/voice/transcribe.js) and the local server
+import { GROQ_KEY_NAMES } from '../ai/_keys.js';
 // (server/voice.mjs) so both hear the same way.
 // Order, chosen by eval/agents/ears.mts on 13 Dec 2026 (synthetic tailoring phrases in shop noise at 10 dB, scored by
 // the app's own reader): Sarvam Saaras v4 95% of phrases right on voices never used for tuning (99/104), Groq Whisper
@@ -16,7 +17,7 @@ const rests = (id) => (resting.get(id) ?? 0) > Date.now();
 const rest = (id, seconds) => resting.set(id, Date.now() + 1000 * Math.min(120, Math.max(5, Number(seconds) || 20)));
 
 export function earsConfigured(get) {
-  return Boolean(get('SARVAM_API_KEY') || get('GROQ_API_KEY') || get('GROQ_API_KEY_2') || get('GROQ_API_KEY_3'));
+  return Boolean(get('SARVAM_API_KEY') || GROQ_KEY_NAMES.some(n => get(n)));
 }
 
 /** One WAV phrase → { status, body, retryAfter? }. `get(name)` reads a key; `cf` is the Cloudflare env (or undefined). */
@@ -33,7 +34,7 @@ export async function cloudTranscribe(audio, lang, get, cf) {
       else if (e.status === 402 || e.status === 401 || e.status === 403) rest('sarvam', 120);
     }
   }
-  const keys = ['GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3'].map(n => get(n)).filter(Boolean);
+  const keys = GROQ_KEY_NAMES.map(n => get(n)).filter(Boolean);
   const start = keys.length ? turn++ % keys.length : 0;
   for (let i = 0; i < keys.length; i++) {
     const a = (start + i) % keys.length, id = 'groq' + a;
