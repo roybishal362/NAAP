@@ -68,7 +68,7 @@ export function applyTurn(t: TurnIn): TurnOut {
 
   // The answer to Naap's phone question is the customer's number, whichever agent the words were given to (seen on the
   // preview: "98301 23456" went to the book agent and the number was lost).
-  if (!c.phone && s.lastAsk === 'phone') {
+  if (!c.phone && s.lastAsk === 'phone' && c.price === undefined && c.advance === undefined && !garmentPrices(c.heard).length) {
     const ph = phoneFrom(c.heard);
     if (ph) { c.phone = ph; c.done.push(lang === 'hi' ? 'फ़ोन नंबर' : 'phone number'); c.book = undefined; c.ignored = false; }
     else if ((c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length >= 4) { c.phoneUnclear = true; c.ignored = false; c.book = undefined; }
@@ -170,7 +170,9 @@ export function applyTurn(t: TurnIn): TurnOut {
   if (c.garments.length > 1) { const i = d.items.findIndex(x => x.garment === c.garments[0]); if (i >= 0 && i !== d.active) d = { ...d, active: i }; }
   if (c.price !== undefined) d = draftLevel(d, { price: c.price });
   { const ip = garmentPrices(c.heard); const p = ip.length ? priceItems(d, ip) : d;
-    if (p !== d) { d = p; facts.done.push(H(lang, `कुल सिलाई ₹${d.price}`, `stitching total ₹${d.price}`)); } }
+    if (p !== d) { d = p; const each = d.items.filter(x => x.price !== undefined).map(x => `${spokenGarment(x.garment!, lang)} ₹${x.price}`).join(', ');
+      const named = new Set(d.items.map(x => x.garment && spokenGarment(x.garment, lang)));
+      c.done = c.done.filter(x => !/^(?:सिलाई|stitching)/u.test(x) && !named.has(x)); facts.done.push(H(lang, `${each}, कुल ₹${d.price}`, `${each}, total ₹${d.price}`)); } }
   if (c.advance !== undefined) d = draftLevel(d, { advance: c.advance });
   if (c.rush) d = { ...d, rush: true };
   s.extras = { ...s.extras, ...(c.laceAmount !== undefined ? { laceAmount: c.laceAmount } : {}), ...(c.latkanCount !== undefined ? { latkanCount: c.latkanCount } : {}), ...(c.cupsFrom ? { cupsFrom: c.cupsFrom } : {}) };
