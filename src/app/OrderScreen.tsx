@@ -33,6 +33,9 @@ import { changeOrder, db, saveCallAudio, saveDraft, type Customer, type FittingC
 import { askAgents, askReply, askSummary, safeReply } from '../agents/pipeline.ts';
 import { check } from '../agents/checker.ts';
 import { fastMeasures } from '../agents/fast.ts';
+import { explainTerm } from '../agents/glossary.ts';
+// The reply-wording model is off: Naap's line comes from code at once (speed: 2.5 s max was the bar, 13 Dec).
+const REPLY_MODEL = typeof localStorage !== 'undefined' && localStorage.getItem('naap.replyModel') === 'on';
 import { applyTurn, type Facts, type Who } from '../agents/turn.ts';
 import { fillName, newCall } from '../agents/plan.ts';
 import { readRates } from '../agents/rateCard.ts';
@@ -662,6 +665,15 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     deskHold.current = performance.now() + 8000;   // the pause loop waits for this turn's reply
     s.transcript.push({ t: hhmm(), who: 'shop', text });
     const before = draftRef.current;
+    // "Pleat kya hai?": a simple explanation at once, then the question Naap was asking (the fitting carries on).
+    const meaning = explainTerm(text, language);
+    if (meaning) {
+      deskHold.current = 0;
+      const line = [meaning, lastNaapLine.current].filter(Boolean).join(' ');
+      s.transcript.push({ t: hhmm(), who: 'naap', text: meaning });
+      setFitPrompt(screenSpeech(line, lang)); void say(line);
+      return;
+    }
     // A measurements-only sentence is read on the phone (no round trip); everything else goes to the agents.
     const fast = fastMeasures(text);
     const run = fast ?? await askAgents({
@@ -746,7 +758,7 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
     const facts = out.facts;
     if (!facts.done.length && !facts.ask && !facts.warn && !facts.steer) { finish(''); return; }
     // The closing read-back is already worded by code: no model is waited for (it took ~3 s on a long summary).
-    const r = facts.close || fast ? undefined : await askReply(facts, language, lastNaapLine.current, 1100);
+    const r = facts.close || fast || !REPLY_MODEL ? undefined : await askReply(facts, language, lastNaapLine.current, 1100);
     finish(fillName(safeReply(r, facts, language), draftRef.current.customerName, language), r?.trace);
   };
   /** "No, nothing else": the closing is done. Save the order, say goodbye to the customer, keep the conversation. */

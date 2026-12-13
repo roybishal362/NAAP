@@ -70,6 +70,7 @@ export function applyTurn(t: TurnIn): TurnOut {
   if (!c.phone && s.lastAsk === 'phone') {
     const ph = phoneFrom(c.heard);
     if (ph) { c.phone = ph; c.done.push(lang === 'hi' ? 'फ़ोन नंबर' : 'phone number'); c.book = undefined; c.ignored = false; }
+    else if ((c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length >= 4) { c.phoneUnclear = true; c.ignored = false; }
   }
 
   // ---- the open question: yes / no / undo / done / more / skip ----
@@ -102,7 +103,8 @@ export function applyTurn(t: TurnIn): TurnOut {
     return { draft: d, facts: { done: [], goodbye: true }, action: 'save' };
   } else if (c.control === 'no' && p && !c.writes.length && !c.dates.length && c.price === undefined) {
     s.pending = undefined;
-    if (p.kind === 'price') ask = { text: H(lang, 'तो सिलाई कितनी लिखूँ?', 'Then what price shall I write?'), key: 'price' };
+    if (p.kind === 'customer' && p.result?.phone && !c.phone) { d = { ...d, phone: undefined }; ask = { text: H(lang, 'तो सही नंबर बताइए?', 'Then tell me the right number?'), key: 'phone' }; }
+    else if (p.kind === 'price') ask = { text: H(lang, 'तो सिलाई कितनी लिखूँ?', 'Then what price shall I write?'), key: 'price' };
     else if (p.kind === 'date') ask = { text: H(lang, 'तो कौन सा दिन ठीक रहेगा?', 'Which day works then?'), key: 'date' };
     else if (p.kind === 'fit') ask = undefined; // fall through to the next measurement question
   } else if (c.control === 'done') {
@@ -231,9 +233,20 @@ export function applyTurn(t: TurnIn): TurnOut {
       : H(lang, `${fieldLabel(o.field, 'hi')} ${spokenNum(o.value, 'hi')}? ये असामान्य लग रहा है। सही है?`, `${fieldLabel(o.field, 'en')} ${spokenNum(o.value, 'en')}? That looks unusual. Is it right?`);
     ask = { text, pending: { kind: 'value', ask: text, result: { intent: 'order', items: [{ ...(o.garment ? { garment: o.garment } : {}), measurements: { [o.field]: o.value } }], removals: [], warnings: [] } }, key: 'range' };
   }
+  // A new phone number is read back digit by digit and confirmed ("nahi" clears it and asks again).
+  if (!ask && c.phone) {
+    const spoken = c.phone.slice(0, 5).split('').join(' ') + ', ' + c.phone.slice(5).split('').join(' ');
+    const text = H(lang, `फ़ोन नंबर ${spoken}। सही है?`, `Phone number ${spoken}. Is that right?`);
+    ask = { text, pending: { kind: 'customer', ask: text, result: { intent: 'order', items: [], removals: [], warnings: [], phone: c.phone } }, key: 'phoneOk' };
+  }
   if (!ask && c.relativeMissing.length) ask = { text: H(lang, `${fieldLabel(c.relativeMissing[0], 'hi')} अभी लिखा नहीं है। कितना लिखूँ?`, `${fieldLabel(c.relativeMissing[0], 'en')} is not written yet. What is it?`), key: 'm:' + c.relativeMissing[0] };
   if (!ask && c.customer?.unclear && !d.customerName) ask = { text: H(lang, 'किसका ऑर्डर है? नाम बताइए।', 'Whose order is it? Tell me the name.'), key: 'who' };
-  if (!ask && c.phoneUnclear && (s.asked.phoneAgain ?? 0) < 1) { s.asked.phoneAgain = 1; ask = { text: H(lang, 'फ़ोन नंबर पूरा नहीं सुना। फिर से बोलिए?', "I didn't get the whole number. Say it again?"), key: 'phone' }; }
+  if (!ask && c.phoneUnclear && (s.asked.phoneAgain ?? 0) < 2) {
+    s.asked.phoneAgain = (s.asked.phoneAgain ?? 0) + 1;
+    const n = (c.heard.replace(/[०-९]/gu, ch => String(ch.charCodeAt(0) - 0x966)).match(/\d/g) ?? []).length;
+    ask = { text: n && n !== 10 ? H(lang, `नंबर में ${n} अंक आए, 10 चाहिए। पूरा नंबर फिर से बोलिए?`, `I heard ${n} digits; a phone number has 10. Say it again?`)
+      : H(lang, 'फ़ोन नंबर पूरा नहीं सुना। फिर से बोलिए?', "I didn't get the whole number. Say it again?"), key: 'phone' };
+  }
   if (!ask && c.dateUnclear) ask = { text: H(lang, `"${c.dateUnclear}" — कौन सी तारीख लिखूँ?`, `"${c.dateUnclear}": which date shall I write?`), key: 'date' };
   if (c.repeatLast && !ask) action = action ?? 'offer-fit';
   if (c.sameDesign && !ask) action = action ?? 'same-design';
