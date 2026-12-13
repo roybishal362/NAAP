@@ -332,7 +332,7 @@ test('reply: the agent\'s words only when safe; the plan\'s question otherwise',
   assert.equal(safeReply({ ack: 'जी, पान गला और 16 मुड्ढा नोट कर लिया।', question: '' }, { done: ['पान गला', 'मुड्ढा 16'] }, 'hi'), 'जी, पान गला और 16 मुड्ढा नोट कर लिया।');
   assert.equal(safeReply({ ack: 'ठीक है', question: 'रेट से ₹350 बनता है, लिख दूँ?' }, { done: [], ask: 'रेट कार्ड से ₹400 बनता है। यही लिख दूँ?' }, 'hi'), 'रेट कार्ड से ₹400 बनता है। यही लिख दूँ?');
   assert.equal(safeReply(undefined, facts, 'hi'), 'मुड्ढा 16 लिख लिया। आगे का गला कितना?');
-  assert.equal(safeReply({ ack: 'नॉच लैपल, दो बटन', question: 'जेब कैसी? फ्लैप या जेटेड?' }, { done: ['नॉच लैपल', 'दो बटन'], ask: 'जेब कैसी? फ्लैप या जेटेड?' }, 'hi'), 'नॉच लैपल, दो बटन। जेब कैसी? फ्लैप या जेटेड?');
+  assert.equal(safeReply({ ack: 'नॉच लैपल, दो बटन', question: 'जेब कैसी? फ्लैप या जेटेड?' }, { done: ['नॉच लैपल', 'दो बटन'], ask: 'जेब कैसी? फ्लैप या जेटेड?' }, 'hi'), 'नॉच लैपल और दो बटन लिख लिया। जेब कैसी? फ्लैप या जेटेड?');
   assert.equal(localLine({ done: [], goodbye: true }, 'hi'), 'धन्यवाद! फिर ज़रूर आइएगा, आपका दिन शुभ हो।');
 });
 
@@ -497,4 +497,17 @@ test('day load: open orders due per day against the card, delivered and the orde
   const days = dayLoads(orders, new Date('2026-12-14T09:00:00'), 3, card);
   assert.deepEqual(days.map(d => [d.day, d.count, d.level]), [['2026-12-14', 2, 'full'], ['2026-12-15', 1, 'last'], ['2026-12-16', 0, 'free']]);
   assert.equal(dayLoads(orders, new Date('2026-12-14T09:00:00'), 1, card, 2)[0].count, 1, 'editing order 2 does not count itself');
+});
+
+test('reply safety: nothing from the question is acknowledged, the language matches, numbers are read back', () => {
+  // seen in the reply eval: "फ़ोन नंबर लिख लिया" for a new customer, because the NEXT question asked for the phone
+  const f = { done: ['{name}', 'नई ग्राहक', 'ब्लाउज़'], ask: '{name} जी का फ़ोन नंबर बताइए?' };
+  assert.ok(!safeReply({ ack: 'फ़ोन नंबर लिख लिया।', question: '{name} जी का फ़ोन नंबर बताइए?' }, f, 'hi').startsWith('फ़ोन नंबर लिख'));
+  // an English turn answered in Hindi gets the app's English line
+  const e = { done: ['advance ₹500'], ask: 'When should it be delivered?' };
+  assert.equal(safeReply({ ack: 'एडवांस ₹500 नोट कर लिया।', question: 'When should it be delivered?' }, e, 'en'), 'Wrote advance ₹500. When should it be delivered?');
+  // a read-back that drops a number is replaced by one that says them all
+  const m = { done: ['लंबाई 14', 'छाती 36', 'कमर 32'], ask: 'आगे का गला कैसा रखना है?' };
+  assert.equal(safeReply({ ack: 'तीन नाप लिख लिए, आख़िरी कमर 32।', question: 'आगे का गला कैसा रखना है?' }, m, 'hi'), 'लंबाई 14, छाती 36 और कमर 32 लिख लिया। आगे का गला कैसा रखना है?');
+  assert.equal(safeReply({ ack: 'लंबाई 14, छाती 36 और कमर 32 लिख ली।', question: 'आगे का गला कैसा रखना है?' }, m, 'hi'), 'लंबाई 14, छाती 36 और कमर 32 लिख ली। आगे का गला कैसा रखना है?');
 });

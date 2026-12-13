@@ -56,12 +56,14 @@ const GENERIC = new Set(['जी', 'ठीक', 'है', 'हैं', 'हो',
   'अच्छा', 'ओके', 'हाँ', 'नाम', 'सब', 'चीज़ें', 'आख़िरी', 'आखिरी', 'अब', 'भी', 'और', 'का', 'के', 'को', 'में', 'से', 'पर', 'ने', 'मैंने', 'धन्यवाद', 'फिर', 'ज़रूर',
   'आइएगा', 'आपका', 'दिन', 'शुभ', 'शुक्रिया', 'आपको', 'बहुत', 'स्वागत', 'हुआ', 'बाकी', 'डाल', 'जोड़', 'हटा', 'okay', 'ok', 'noted', 'done', 'got', 'it', 'wrote', 'written',
   'have', 'i', 've', 'the', 'and', 'a', 'is', 'as', 'name', 'saved', 'added', 'thank', 'thanks', 'you', 'come', 'again', 'day', 'lovely', 'great', 'nice', 'do', 'have',
-  'all', 'set', 'now', 'last', 'one', 'things', 'items', 'too', 'also', 'so', 'fine', 'sure', 'very', 'much',
+  'all', 'set', 'now', 'last', 'one', 'things', 'items', 'too', 'also', 'so', 'fine', 'sure', 'very', 'much', 'are', 'of', 'for', 'her', 'she', 'its', 'down', 'put', 'with', 'in', 'on', 'to', 'that', 'this', 'been', 'has', 'both',
   'दो', 'तीन', 'चार', 'पाँच', 'पांच', 'छह', 'चीज़', 'two', 'three', 'four', 'five', 'six']);
-const words_ = (s: string) => s.toLowerCase().replace(/\{name\}/gu, ' ').replace(/[^\p{L}\p{M}\p{N}₹\s]+/gu, ' ').split(/\s+/u).filter(w => w.length > 1);
+const words_ = (s: string) => s.toLowerCase().normalize('NFC').replace(/\u093C/gu, '').replace(/\{name\}/gu, ' ').replace(/[^\p{L}\p{M}\p{N}₹\s]+/gu, ' ').split(/\s+/u).filter(w => w.length > 1);
 /** Every word is generic or in the facts (or the same word with a different last letter, for words of 4+ letters). */
 function onlyFacts(text: string, facts: Facts) {
-  const known = new Set(words_(JSON.stringify(facts)));
+  // Only what was DONE (and the warning/steer) may be acknowledged: the question's words are not facts (a model once
+  // acknowledged "फ़ोन नंबर लिख लिया" because the next question asked for the phone number).
+  const known = new Set(words_(JSON.stringify({ done: facts.done, warn: facts.warn, steer: facts.steer })));
   const stems = new Set([...known].filter(w => [...w].length >= 4).map(w => [...w].slice(0, -1).join('')));
   return words_(text).every(w => GENERIC.has(w) || known.has(w) || /^\d+$/u.test(w) || [...w].length >= 4 && stems.has([...w].slice(0, -1).join('')));
 }
@@ -78,8 +80,16 @@ export function safeReply(r: { ack: string; question: string } | undefined, fact
   const fix = (t: string) => (lang === 'hi' ? femaleVoice(t) : t).replace(/\s+/gu, ' ').trim();
   const local = localAck(facts, lang);
   let ack = r ? fix(r.ack) : '';
-  if (!ack || /[?？]/u.test(ack) || ack.length > 160 || digits(ack).some(d => !allowed.has(d)) || !(facts.done.length || facts.warn || facts.steer || facts.goodbye)
-    || !facts.goodbye && !onlyFacts(ack, facts)) ack = local;
+  const ackDigits = new Set(digits(JSON.stringify({ done: facts.done, warn: facts.warn, steer: facts.steer })));
+  const said = facts.done.filter(x => x !== '{name}');
+  if (!ack || /[?？]/u.test(ack) || ack.length > 160 || digits(ack).some(d => !ackDigits.has(d)) || !(facts.done.length || facts.warn || facts.steer || facts.goodbye)
+    || !facts.goodbye && !onlyFacts(ack, facts)
+    // the right language (a model wrote Hindi on an English turn, copying the prompt's examples)
+    || (lang === 'hi' ? !/\p{Script=Devanagari}/u.test(ack) : /\p{Script=Devanagari}/u.test(ack))
+    // something was written: the line says so ("डिलीवरी शुक्रवार, 18 दिसंबर।" alone left the tailor unsure)
+    || said.length > 0 && !(lang === 'hi' ? /लिख|नोट|जोड़|दर्ज|कर लिया|कर दिया|रख लिया|सेव/u : /\b(?:wrote|written|noted|added|saved|got|put down|have)\b/iu).test(ack)
+    // every number written is read back (the tailor hears 14, 36, 32 and can stop a wrong one)
+    || said.length <= 4 && !digits(said.join(' ')).every(d => digits(ack).includes(d))) ack = local;
   let question = '';
   if (facts.ask) {
     question = r ? fix(r.question) : '';
@@ -103,8 +113,9 @@ export function localAck(f: Facts, lang: Lang): string {
   const done = f.done.filter(x => x !== '{name}' && x !== status);
   const named = f.done.includes('{name}');
   const parts: string[] = [];
-  const what = done.length > 3 ? (hi ? `${done.length} चीज़ें लिख लीं, आख़िरी ${done.at(-1)}` : `wrote ${done.length} things, last ${done.at(-1)}`)
-    : done.length ? done.join(', ') + (hi ? ' लिख लिया' : ' written') : '';
+  const list = (xs: string[]) => xs.length > 1 ? xs.slice(0, -1).join(', ') + (hi ? ' और ' : ' and ') + xs.at(-1) : xs[0] ?? '';
+  const what = done.length > 4 ? (hi ? `${list(done.slice(-3))} समेत ${done.length} चीज़ें लिख लीं` : `wrote ${done.length} things, including ${list(done.slice(-3))}`)
+    : done.length ? (hi ? `${list(done)} लिख लिया` : `Wrote ${list(done)}`) : '';
   if (named) {
     const who = status ? (hi ? `{name} ${status} हैं` : `{name} is a ${status}`) : (hi ? '{name} का ऑर्डर' : "{name}'s order");
     parts.push(what ? `${who}, ${what}` : who);
