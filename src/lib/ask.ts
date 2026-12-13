@@ -274,7 +274,7 @@ export function answer(intent: Intent, orders: Order[], lang: Lang, now = new Da
   const chosen = orderId !== undefined ? orders.find(o => o.id === orderId) : undefined;
   if (!chosen && same.length > 1) {
     const label = (o: Order) => [o.homeName || o.address?.split(',')[0]?.trim(), lastDigits(o.phone) && t(`फ़ोन ${lastDigits(o.phone)}`, `phone ${lastDigits(o.phone)}`)].filter(Boolean).join(' · ') || orderNoOf(o);
-    return { ...base, text: t(`${N(intent.name)} नाम की ${same.length} ग्राहक हैं: ${same.slice(0, 4).map(label).join('; ')}। कौन सी? फ़ोन के आखिरी चार अंक या जगह बताइए।`,
+    return { ...base, text: t(`${N(intent.name)} नाम के ${same.length} ग्राहक हैं: ${same.slice(0, 4).map(label).join('; ')}। कौन से? फ़ोन के आखिरी चार अंक या जगह बताइए।`,
       `There are ${same.length} customers named ${N(intent.name)}: ${same.slice(0, 4).map(label).join('; ')}. Which one? Say the last four phone digits or the area.`), choose: same };
   }
   const c = chosen ?? same[0] ?? custOf(intent.name);

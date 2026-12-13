@@ -126,7 +126,7 @@ export function nextAsk(d: Draft, s: CallState, lang: Lang, o: { linked: boolean
     if (!item || (!ig && i !== d.active)) continue;
     const tag = i === 0 ? '' : '@' + i;
     const head = many && ig ? spokenGarment(ig, lang) + ': ' : '';
-    for (const f of requiredFor(ig) as FieldKey[]) if (item.measurements[f] === undefined && can('m:' + f + tag)) return { key: 'm:' + f + tag, text: head + H(lang, `${fieldLabel(f, 'hi')} कितना?`, `${fieldLabel(f, 'en')}?`), item: i };
+    for (const f of requiredFor(ig) as FieldKey[]) if (item.measurements[f] === undefined && can('m:' + f + tag)) return { key: 'm:' + f + tag, text: head + H(lang, `${fieldLabel(f, 'hi')} ${howMuch(fieldLabel(f, 'hi'))}?`, `${fieldLabel(f, 'en')}?`), item: i };
     for (const k of askDesignFor(ig) as Feature[]) if (item.requirements?.[k] === undefined && can('d:' + k + tag)) {
       const q = k === 'collarStyle' && ig !== 'coat' ? SHIRT_COLLAR : DESIGN_Q[k];
       if (q) return { key: 'd:' + k + tag, text: head + q[lang === 'hi' ? 0 : 1], item: i };
@@ -170,4 +170,9 @@ export function markAsked(s: CallState, ask: Ask | undefined) {
   s.asked[ask.key] = (s.asked[ask.key] ?? 0) + 1;
   s.lastAsk = ask.key;
   s.pending = ask.pending;
+}
+
+/** "छाती कितनी?" but "कंधा कितना?": Hindi agrees with the measurement word (the last word of the label). */
+export function howMuch(label: string): string {
+  return /(?:ई|ी|ि|कमर|बाजू|बाज़ू|जांघ|जाँघ|बांह|बाँह|आस्तीन)$/u.test(label.trim()) ? 'कितनी' : 'कितना';
 }

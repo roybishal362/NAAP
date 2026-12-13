@@ -79,6 +79,23 @@ const CALLS = {
       pant: { m: { waist: 34, hip: 40, length: 41, inseam: 31, thigh: 24, knee: 18, bottom: 15, rise: 11 }, r: { fit: 'slim', pleats: 'flat' } },
     },
   } },
+  I: { title: 'Mentor-round demo: blazer only, about 2 minutes', lines: [
+    'Arjun ji ka blazer banana hai',
+    'number abhi nahi hai',
+    'kapda dukan se, navy blue wool, teen meter',
+    'chest 40, kamar 34, hip 39, kandha 18, baju 25',
+    'sleeve round 14, lambai 30, gala 16, mudda 19',
+    'single breasted, do button, notch lapel, side vent, flap pocket, astar lagana hai',
+    '2500 rupay, 1000 advance mila',
+    '20 tarikh tak chahiye',
+    'nahi bas itna hi',
+  ], expect: {
+    customerName: 'Arjun', price: 2500, advance: 1000, delivery: '2026-12-20', saved: true,
+    items: {
+      coat: { m: { chest: 40, waist: 34, hip: 39, shoulder: 18, sleeve_length: 25, sleeve_round: 14, length: 30, neck: 16, armhole: 19 },
+        r: { breasted: 'single', buttons: 'two', collarStyle: 'notch', vents: 'side', pockets: 'flap', lining: 'yes', fabric: 'wool' } },
+    },
+  } },
   C: { title: 'Book question at the start of a call', lines: ['Meera ji ka kitna baaki hai'], expect: { book: 'balance' } },
   D: { title: 'Two customers named Meera', lines: ['aaj Meera ji ka blouse banana hai'], expect: { identityAsked: true, customerName: 'Meera' } },
   E: { title: 'Returning customer, kurti + salwar (no phone question: she is in the book)', lines: [

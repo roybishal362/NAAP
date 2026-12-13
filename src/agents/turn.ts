@@ -150,21 +150,21 @@ export function applyTurn(t: TurnIn): TurnOut {
   if (c.customer?.name && who?.customer) {
     const k = who.customer;
     d = { ...d, customerId: k.id, customerName: k.name, phone: d.phone ?? k.phone, address: d.address ?? k.address, homeName: k.homeName, newCustomer: false };
-    facts.done.push(H(lang, 'पुरानी ग्राहक', 'returning customer'));
+    facts.done.push(H(lang, 'पुराना खाता', 'returning customer'));
     const it = d.items[d.active];
     if (who.lastFit && it?.garment && !Object.keys(it.measurements).length) {
-      const text = H(lang, 'इनका पिछला नाप है। वही लगा दूँ?', 'She has a saved fit. Use it?');
+      const text = H(lang, 'इनका पिछला नाप है। वही लगा दूँ?', 'There is a saved fit. Use it?');
       ask = { text, pending: { kind: 'fit', ask: text, result: who.lastFit.result }, key: 'fit' };
     }
   } else if (c.customer?.name && who?.candidates?.length) {
     const list = who.candidates.slice(0, 3).map(k => [k.homeName || k.address?.split(',')[0], lastFour(k.phone) && H(lang, `फ़ोन ${lastFour(k.phone)}`, `phone ending ${lastFour(k.phone)}`)].filter(Boolean).join(' ')).filter(Boolean);
     const text = who.candidates.length === 1
       ? H(lang, `क्या ये ${who.candidates[0].name} हैं?`, `Is this ${who.candidates[0].name}?`)
-      : H(lang, `इस नाम की ${who.candidates.length} ग्राहक हैं${list.length ? ': ' + list.join('; ') : ''}। फ़ोन के आखिरी चार अंक बताइए, या नई ग्राहक बोलें।`,
+      : H(lang, `इस नाम के ${who.candidates.length} ग्राहक हैं${list.length ? ': ' + list.join('; ') : ''}। फ़ोन के आखिरी चार अंक बताइए, या नई ग्राहक बोलें।`,
         `There are ${who.candidates.length} customers with this name${list.length ? ': ' + list.join('; ') : ''}. Say the last four phone digits, or say new customer.`);
     return { draft: d, facts: { ...facts, ask: text }, landed, identityAsked: true, action };
   } else if (c.customer?.name && !d.customerId) {
-    facts.done.push(H(lang, 'नई ग्राहक', 'new customer'));
+    facts.done.push(H(lang, 'पहला ऑर्डर', 'new customer'));
   }
 
   // ---- dates: negotiate, then write the agreed one ----

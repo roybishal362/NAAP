@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { groundName, plainName, skeleton } from './names.ts';
 import { check, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
 import { applyTurn } from './turn.ts';
-import { newCall, nextAsk, summaryLine, fillName } from './plan.ts';
+import { newCall, nextAsk, summaryLine, fillName, howMuch } from './plan.ts';
 import { DEFAULT_RATES, capacityOn, nextFreeDay, quote } from './rateCard.ts';
 import { resolveWhen } from './when.js';
 import { localLine, safeReply } from './pipeline.ts';
@@ -95,6 +95,16 @@ test('checker: a yes/no choice the design agent wrote as a note becomes the choi
   assert.deepEqual(yesNoNote('बिना कप'), { key: 'cups', value: 'no' });
   assert.equal(yesNoNote('kapda dukan se'), undefined);
   assert.equal(yesNoNote('lace aur cups dono'), undefined, 'two features in one note stay a note');
+});
+
+test('call plan: the measurement question agrees in gender with the word', () => {
+  assert.equal(howMuch('छाती'), 'कितनी');
+  assert.equal(howMuch('कमर'), 'कितनी');
+  assert.equal(howMuch('बाजू गोलाई'), 'कितनी');
+  assert.equal(howMuch('पूरी लंबाई'), 'कितनी');
+  assert.equal(howMuch('कंधा'), 'कितना');
+  assert.equal(howMuch('आगे का गला'), 'कितना');
+  assert.equal(howMuch('मुड्ढा'), 'कितना');
 });
 
 test('checker: a garment no one said never opens an item (seen live: "aage gala" tagged as a shirt)', () => {
@@ -343,7 +353,7 @@ test('reply: the agent\'s words only when safe; the plan\'s question otherwise',
   assert.equal(safeReply({ ack: 'मुड्ढा 18 लिख लिया।', question: 'आगे का गला कितना?' }, facts, 'hi'), 'मुड्ढा 16 लिख लिया। आगे का गला कितना?', 'an invented number is never spoken');
   assert.equal(safeReply({ ack: 'नाम और नाप लिख लिया।', question: 'अब कपड़ा कौन-सा चाहिए?' }, { done: ['{name}'], ask: '{name} का फ़ोन नंबर बता दीजिए?' }, 'hi'),
     '{name} का ऑर्डर। {name} का फ़ोन नंबर बता दीजिए?', 'a claim not in the facts and a different question are both replaced');
-  assert.equal(localLine({ done: ['{name}', 'ब्लाउज़', 'नई ग्राहक'], ask: '{name} का फ़ोन नंबर बता दीजिए?' }, 'hi'), '{name} नई ग्राहक हैं, ब्लाउज़ लिख लिया। {name} का फ़ोन नंबर बता दीजिए?');
+  assert.equal(localLine({ done: ['{name}', 'ब्लाउज़', 'पहला ऑर्डर'], ask: '{name} का फ़ोन नंबर बता दीजिए?' }, 'hi'), '{name} का पहला ऑर्डर, ब्लाउज़ लिख लिया। {name} का फ़ोन नंबर बता दीजिए?');
   assert.equal(safeReply({ ack: 'जी, पान गला और 16 मुड्ढा नोट कर लिया।', question: '' }, { done: ['पान गला', 'मुड्ढा 16'] }, 'hi'), 'जी, पान गला और 16 मुड्ढा नोट कर लिया।');
   assert.equal(safeReply({ ack: 'ठीक है', question: 'रेट से ₹350 बनता है, लिख दूँ?' }, { done: [], ask: 'रेट कार्ड से ₹400 बनता है। यही लिख दूँ?' }, 'hi'), 'रेट कार्ड से ₹400 बनता है। यही लिख दूँ?');
   assert.equal(safeReply(undefined, facts, 'hi'), 'मुड्ढा 16 लिख लिया। आगे का गला कितना?');
@@ -516,7 +526,7 @@ test('day load: open orders due per day against the card, delivered and the orde
 
 test('reply safety: nothing from the question is acknowledged, the language matches, numbers are read back', () => {
   // seen in the reply eval: "फ़ोन नंबर लिख लिया" for a new customer, because the NEXT question asked for the phone
-  const f = { done: ['{name}', 'नई ग्राहक', 'ब्लाउज़'], ask: '{name} जी का फ़ोन नंबर बताइए?' };
+  const f = { done: ['{name}', 'पहला ऑर्डर', 'ब्लाउज़'], ask: '{name} जी का फ़ोन नंबर बताइए?' };
   assert.ok(!safeReply({ ack: 'फ़ोन नंबर लिख लिया।', question: '{name} जी का फ़ोन नंबर बताइए?' }, f, 'hi').startsWith('फ़ोन नंबर लिख'));
   // an English turn answered in Hindi gets the app's English line
   const e = { done: ['advance ₹500'], ask: 'When should it be delivered?' };

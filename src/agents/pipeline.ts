@@ -109,7 +109,7 @@ export function safeReply(r: { ack: string; question: string } | undefined, fact
 export function localAck(f: Facts, lang: Lang): string {
   const hi = lang === 'hi';
   if (f.goodbye) return hi ? 'धन्यवाद! फिर ज़रूर आइएगा, आपका दिन शुभ हो।' : 'Thank you! Do come again, have a lovely day.';
-  const status = f.done.find(x => /^(नई ग्राहक|पुरानी ग्राहक|new customer|returning customer)$/u.test(x));
+  const status = f.done.find(x => /^(पहला ऑर्डर|पुराना खाता|new customer|returning customer)$/u.test(x));
   const done = f.done.filter(x => x !== '{name}' && x !== status);
   const named = f.done.includes('{name}');
   const parts: string[] = [];
@@ -117,7 +117,8 @@ export function localAck(f: Facts, lang: Lang): string {
   const what = done.length > 4 ? (hi ? `${list(done.slice(-3))} समेत ${done.length} चीज़ें लिख लीं` : `wrote ${done.length} things, including ${list(done.slice(-3))}`)
     : done.length ? (hi ? `${list(done)} लिख लिया` : `wrote ${list(done)}`) : '';
   if (named) {
-    const who = status ? (hi ? `{name} ${status} हैं` : `{name} is a ${status}`) : (hi ? '{name} का ऑर्डर' : "{name}'s order");
+    // Hindi status words are gender-neutral: "नई ग्राहक" was said to men too ("Arjun जी, नई ग्राहक").
+    const who = status ? (hi ? (status === 'पहला ऑर्डर' ? '{name} का पहला ऑर्डर' : '{name} का पुराना खाता मिला') : `{name} is a ${status}`) : (hi ? '{name} का ऑर्डर' : "{name}'s order");
     parts.push(what ? `${who}, ${what}` : who);
   } else if (what) parts.push(what);
   if (f.warn) parts.push(f.warn);
