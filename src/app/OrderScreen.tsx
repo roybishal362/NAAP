@@ -1462,8 +1462,8 @@ export default function OrderScreen({ requestMic, micDevice, onDeviceChange, pre
         const pick = (iso: string | undefined) => { const nd = { ...draftRef.current, [key]: iso }; draftRef.current = nd; setDraft(nd); };
         return <Sheet title={key === 'trial' ? (lang === 'hi' ? 'ट्रायल की तारीख' : 'Trial date') : t('delivery', lang)} onClose={() => setEdit(null)}>
           <DayLoadPicker lang={lang} value={draft[key]} onPick={pick} />
-          {draft[key] && <button type="button" onClick={() => pick(undefined)} className="mt-3 h-12 w-full rounded-md text-[16px] font-semibold text-ink-2 ring-1 ring-rule">{lang === 'hi' ? 'तारीख हटाएँ' : 'Clear the date'}</button>}
-          <button type="button" onClick={() => setEdit(null)} className="mt-4 h-14 w-full rounded-md bg-ink font-bold text-tape">{t('done', lang)}</button>
+          {draft[key] && <button type="button" onClick={() => pick(undefined)} className="mt-3 flex h-12 w-full items-center justify-center rounded-md text-[16px] font-semibold text-ink-2 ring-1 ring-rule">{lang === 'hi' ? 'तारीख हटाएँ' : 'Clear the date'}</button>}
+          <button type="button" onClick={() => setEdit(null)} className="mt-4 flex h-14 w-full items-center justify-center rounded-md bg-ink font-bold text-tape">{t('done', lang)}</button>
         </Sheet>;
       })()}
       {edit && (edit.kind === 'm' || (edit.key !== 'delivery' && edit.key !== 'trial')) && (

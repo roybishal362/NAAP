@@ -4,6 +4,7 @@
 // garment price is an EXAMPLE to be edited by each shop. All numbers are plain data, so a Settings screen can edit them.
 import type { Item } from '../lib/parse.ts';
 import type { Lang } from '../lib/format.ts';
+import { storageKey } from '../lib/workspace.ts';
 
 export interface RateCard {
   /** Stitching price per garment (one piece). */
@@ -40,7 +41,8 @@ export const DEFAULT_RATES: RateCard = {
   examples: ['kurti', 'kurta', 'salwar', 'churidar', 'palazzo', 'pant', 'shirt', 'lehenga', 'petticoat', 'frock', 'gown', 'suit', 'pyjama', 'coat', 'waistcoat', 'safari', 'bandhgala', 'sherwani'],
 };
 
-const KEY = 'naap.rateCard';
+// The sample shop keeps its own card, so trying prices there never changes the real shop's.
+const KEY = storageKey('naap.rateCard', 'rateCard');
 /** The shop's card: saved edits over the defaults. */
 export function readRates(store: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): RateCard {
   try {

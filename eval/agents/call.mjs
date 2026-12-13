@@ -20,7 +20,7 @@ import { nameKey } from '../../src/lib/translit.ts';
 import { answer } from '../../src/lib/ask.ts';
 
 const env = parseEnv(readFileSync(new URL('../../.env', import.meta.url), 'utf8'));
-const keys = keysFrom(n => env[n]?.trim());
+const keys = keysFrom(n => n === 'GROQ_API_KEY_3' ? '' : env[n]?.trim());   // account 3 is kept for the demo
 const TODAY = '2026-12-13';
 const customer = (id, name, phone, extra = {}) => ({ id, name, key: nameKey(name), phone, createdAt: 0, ...extra });
 const BOOK = {
