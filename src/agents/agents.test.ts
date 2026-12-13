@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groundName, plainName, skeleton } from './names.ts';
-import { check, numbersIn, phoneFrom } from './checker.ts';
+import { check, numbersIn, phoneFrom, yesNoNote } from './checker.ts';
 import { applyTurn } from './turn.ts';
 import { newCall, nextAsk, summaryLine, fillName } from './plan.ts';
 import { DEFAULT_RATES, capacityOn, nextFreeDay, quote } from './rateCard.ts';
@@ -80,6 +80,21 @@ test('checker: blazer design options, invalid ones dropped, dates computed in co
   assert.ok(c.rejected.some(r => r.includes('triple')));
   assert.equal(c.advance, 500);
   assert.equal(c.dates[0].iso, '2026-12-18');
+});
+
+test('checker: a yes/no choice the design agent wrote as a note becomes the choice (blazer call: "astar lagana hai")', () => {
+  const heard = 'single breasted, do button, notch lapel, side vent, flap pocket, astar lagana hai';
+  const c = check(run({ garment: 'coat', parts: [{ agent: 'design', text: heard }] }, {
+    design: { choices: [{ key: 'breasted', value: 'single', garment: null }, { key: 'collarStyle', value: 'notch', garment: null }], notes: ['lining yes'], latkan_count: null, cloth: null, same_as_last: false },
+  }), heard, emptyDraft(), TODAY, 'hi');
+  const req = c.writes[0].result.items[0].requirements;
+  assert.equal(req.lining, 'yes');
+  assert.equal(req.instructions, undefined, 'no English "lining yes" text on the slip');
+  assert.ok(c.done.includes('अस्तर लगाएँ'));
+  assert.deepEqual(yesNoNote('astar nahi lagana'), { key: 'lining', value: 'no' });
+  assert.deepEqual(yesNoNote('बिना कप'), { key: 'cups', value: 'no' });
+  assert.equal(yesNoNote('kapda dukan se'), undefined);
+  assert.equal(yesNoNote('lace aur cups dono'), undefined, 'two features in one note stay a note');
 });
 
 test('checker: a garment no one said never opens an item (seen live: "aage gala" tagged as a shirt)', () => {

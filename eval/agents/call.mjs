@@ -181,9 +181,9 @@ for (const id of which) {
   for (const text of call.lines) {
     // a real shop's pace (she speaks, Naap answers aloud); 0 for a quick run. Keeps the test inside Groq's tokens/minute.
     await new Promise(res => setTimeout(res, Number(process.env.PAUSE_MS ?? 0)));
+    if (GAP) await new Promise(r => setTimeout(r, GAP));   // a tailor's pace between sentences
     const t0 = Date.now();
     s.transcript.push({ t: '10:01', who: 'shop', text });
-    if (GAP) await new Promise(r => setTimeout(r, GAP));   // a tailor's pace between sentences
     const run = await runAgents({ q: text, asked: last, turns: s.transcript.slice(-5, -1), garment: d.items[d.active]?.garment ?? null, garments: d.items.map(i => i.garment).filter(Boolean), today: TODAY, lang: 'hi' }, keys);
     const tAgents = Date.now() - t0;
     console.log(`\n  🧵 "${text}"`);

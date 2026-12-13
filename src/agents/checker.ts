@@ -238,6 +238,15 @@ export function check(run: AgentRun, heard: string, d: Draft, today: string, lan
       const asMeasure = QUARTER.test(text) ? [] : parse(text).items.flatMap(i => Object.entries(i.measurements)) as [FieldKey, number][];
       const heardOnes = asMeasure.filter(([, v]) => spoken.some(x => near(x, v)));
       if (heardOnes.length) { for (const [f, v] of heardOnes) measure(f, v, 'set', activeGarment); rejected.push(`note "${text.slice(0, 40)}": read as a measurement`); continue; }
+      // A yes/no choice written as a note ("lining yes", "astar lagana hai") becomes that choice; otherwise the slip
+      // shows English text and the call plan asks the same question again (seen in the blazer call, 13 Dec).
+      const yn = yesNoNote(text);
+      if (yn && (!activeGarment || designFor(activeGarment).includes(yn.key))) {
+        const it = group(activeGarment);
+        it.requirements = { ...it.requirements, [yn.key]: yn.value } as Requirements;
+        done.push(choices[yn.key][yn.value][lang === 'hi' ? 1 : 0]);
+        continue;
+      }
       note(activeGarment, text.slice(0, 120)); done.push(text.slice(0, 40));
     }
     const latkan = ds.latkan_count !== null && ds.latkan_count !== undefined ? grounded(ds.latkan_count, String(ds.latkan_count)) : undefined;
@@ -366,4 +375,18 @@ export function check(run: AgentRun, heard: string, d: Draft, today: string, lan
     || c.relativeMissing.length || c.outOfRange.length || c.repeatLast || c.sameDesign || c.dateUnclear;
   c.ignored = !anything && c.control === 'none' && (route.small_talk || !route.parts.length);
   return c;
+}
+
+const YES_NO: [Extract<Feature, 'lining' | 'cups' | 'lace' | 'cuffs'>, RegExp][] = [
+  ['lining', /\b(?:lining|astar|aster)\b|अस्तर/iu],
+  ['cups', /\bcups?\b|(?<![\p{L}\p{M}])कप(?![\p{L}\p{M}])/iu],
+  ['lace', /\blace\b|(?<![\p{L}\p{M}])लेस(?![\p{L}\p{M}])/iu],
+  ['cuffs', /\bcuffs?\b|कफ़|(?<![\p{L}\p{M}])कफ(?![\p{L}\p{M}])/iu],
+];
+const NO_WORD = /\b(?:no|not|without|nahi|nahin|nai|mat|bina)\b|नहीं|मत|बिना/iu;
+/** "lining yes" / "astar nahi" / "बिना कप" as a design note → the matching yes/no choice (one feature only). */
+export function yesNoNote(text: string): { key: 'lining' | 'cups' | 'lace' | 'cuffs'; value: 'yes' | 'no' } | undefined {
+  const hits = YES_NO.filter(([, re]) => re.test(text));
+  if (hits.length !== 1) return undefined;
+  return { key: hits[0][0], value: NO_WORD.test(text) ? 'no' : 'yes' };
 }
