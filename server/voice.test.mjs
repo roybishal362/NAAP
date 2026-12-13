@@ -7,6 +7,9 @@ it('posts selected Groq requests as audio, exposes availability and forwards quo
   const realFetch = globalThis.fetch;
   const originalKey = process.env.GROQ_API_KEY;
   process.env.GROQ_API_KEY = 'fixture-key';
+  // The real .env must not leak in (its Sarvam key would send this test's fake audio to Sarvam).
+  const originalEnvFile = process.env.NAAP_ENV_FILE;
+  process.env.NAAP_ENV_FILE = 'no-such-env-file';
   const {voiceApi} = await import('./voice.mjs');
   const app=express();
   app.use('/api/voice',voiceApi);
@@ -53,6 +56,7 @@ it('posts selected Groq requests as audio, exposes availability and forwards quo
   } finally {
     globalThis.fetch=realFetch;
     if (originalKey===undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY=originalKey;
+    if (originalEnvFile===undefined) delete process.env.NAAP_ENV_FILE; else process.env.NAAP_ENV_FILE=originalEnvFile;
     await new Promise(resolve=>server.close(resolve));
   }
 });
